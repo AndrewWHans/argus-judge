@@ -67,8 +67,10 @@ export const HowSureChip: FC<{ infos: ClassifierInfo[] }> = ({ infos }) => {
 
   if (!infos.length) return null;
   const worst = tierOf(infos[0]);
+  // Demo files carry sample classes by band; real classifier output has no source.
+  const sample = infos.some((info) => info.source === "placeholder");
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative flex flex-col items-start gap-0.5">
       <button
         type="button"
         aria-expanded={open}
@@ -83,6 +85,7 @@ export const HowSureChip: FC<{ infos: ClassifierInfo[] }> = ({ infos }) => {
         <span>{t("health.howSure")}</span>
         <span className="text-muted-foreground">· {t(tierLabel(worst))}</span>
       </button>
+      {sample && <span className="text-muted-foreground px-1 text-[10px] italic">{t("health.sample")}</span>}
       {open && (
         <div
           id={panelId}
@@ -113,6 +116,7 @@ export const HowSureChip: FC<{ infos: ClassifierInfo[] }> = ({ infos }) => {
               )}
             </div>
           ))}
+          {sample && <p className="text-muted-foreground italic">{t("health.sampleExplain")}</p>}
           {language !== "en" && <p className="text-muted-foreground italic">{t("report.detailsInEnglish")}</p>}
         </div>
       )}
@@ -127,6 +131,8 @@ type ReliabilityClass = {
   tier_recall: number | null;
   recordings: { real: number; synthetic: number };
   note: string;
+  /** Set by scripts/build_reliability.py when training data lacks an open licence. */
+  licence_warning?: { text: string; datasets: string[]; issues?: Record<string, string> };
 };
 
 type ModelHealthData = {
@@ -202,6 +208,17 @@ export const ModelHealthButton: FC = () => {
                         <p lang="en" className="text-muted-foreground mt-0.5 font-normal leading-relaxed">
                           {entry.note}
                         </p>
+                        {entry.licence_warning && (
+                          <p
+                            className="mt-0.5 font-normal text-amber-300"
+                            title={[
+                              entry.licence_warning.datasets.join(", "),
+                              ...Object.values(entry.licence_warning.issues ?? {}),
+                            ].join(" · ")}
+                          >
+                            {t("health.licenceWarning")}
+                          </p>
+                        )}
                       </th>
                       <td className="py-2 pe-3 whitespace-nowrap">
                         <span className="flex items-center gap-1.5">

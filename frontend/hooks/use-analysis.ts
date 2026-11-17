@@ -44,6 +44,8 @@ export type ClassifierInfo = {
   tier: ReliabilityTier | null;
   note: string;
   compatibility?: { sample_rate_hz: number; radio: string | null; status: RadioStatus; reason: string };
+  /** "placeholder" for the demo files' sample classes; absent for real classifier output. */
+  source?: string;
 };
 
 export type JammingAssessment = {

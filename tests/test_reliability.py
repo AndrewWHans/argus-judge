@@ -65,7 +65,7 @@ ROWS = (
     # wifi: 12 real test recordings, trained at 20 and 40 MS/s.
     [window("wifi", f"t{i}", "test", 20e6) for i in range(12)]
     + [window("wifi", f"t{i}", "test", 20e6) for i in range(3)]  # more windows, same recordings
-    + [window("wifi", "a", "train", 40e6), window("wifi", "b", "train", 20e6, dataset="ds_b", licence="NIST")]
+    + [window("wifi", "a", "train", 40e6), window("wifi", "b", "train", 20e6, dataset="ds_b", licence="NIST open licence (https://www.nist.gov/open/license)")]
     # bluetooth: 2 real test recordings plus a synthetic one that must not count.
     + [window("bluetooth", "x", "test", 30e6), window("bluetooth", "y", "test", 30e6)]
     + [window("bluetooth", "sim", "test", 30e6, real=False), window("bluetooth", "z", "train", 30e6)]
@@ -92,7 +92,7 @@ def test_script_counts_real_test_recordings_and_picks_the_routed_model():
     assert wifi["recall"] == {"cnn2d_v1_w5": 0.7, "baseline_lightgbm_v1_w5": 0.95, "baseline_knn_v1_w5": 0.5}
     assert wifi["tier"] == "well_tested"
     assert wifi["datasets"] == ["ds_a", "ds_b"]
-    assert wifi["licences"] == {"ds_a": "CC BY 4.0", "ds_b": "NIST"}
+    assert wifi["licences"] == {"ds_a": "CC BY 4.0", "ds_b": "NIST open licence (https://www.nist.gov/open/license)"}
     assert wifi["native_rate_hz"] == {"min": 20e6, "max": 40e6}
     assert wifi["training_rate_hz"] == {"min": 20e6, "max": 40e6}
     assert wifi["recordings"] == {"real": 14, "synthetic": 0}
@@ -199,3 +199,80 @@ def test_chat_context_says_how_far_to_trust_each_class():
     assert "Signal classifier" in text
     assert "- drone_link (a, b): limited." in text
     assert "a hint, not a finding" in text
+
+
+# --- placeholder classes in the demo files -----------------------------------
+
+from context_sources import placeholder_classes as placeholders  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("mhz", "width_mhz", "expected"),
+    [
+        (2437, 20, "wifi"),
+        (2441, 1, "bluetooth"),
+        (2450, 0.3, None),  # too narrow for Bluetooth, too narrow for Wi-Fi
+        (2442.5, 8, None),  # between the two
+        (433.92, 0.2, "other_ism"),
+        (915, 0.5, "other_ism"),
+        (915, 26, None),  # wide noise over the sensor band is not a sensor
+        (868.3, 0.125, "lora"),
+        (1575.42, 10, "gnss_jammer"),
+        (5780, 20, "drone_link"),
+        (100, 0.2, None),
+    ],
+)
+def test_placeholder_class_follows_band_and_width(mhz, width_mhz, expected):
+    row = {"center_frequency_hz": mhz * 1e6, "bandwidth_hz": width_mhz * 1e6}
+    assert placeholders.placeholder_class(row) == expected
+
+
+def test_annotate_never_touches_a_real_classifier_result():
+    real = {"center_frequency_hz": 2437e6, "bandwidth_hz": 20e6, "signal_class": "drone_link", "class_confidence": 0.81}
+    assert placeholders.annotate(dict(real)) == real
+    marked = placeholders.annotate({"center_frequency_hz": 2437e6, "bandwidth_hz": 20e6})
+    assert marked["signal_class"] == "wifi" and marked["class_source"] == "placeholder" and marked["class_confidence"] is None
+
+
+@pytest.mark.parametrize(
+    "path", ["observations-site-demo.jsonl", "scenes/normal.jsonl", "scenes/drone.jsonl", "scenes/jamming.jsonl"]
+)
+def test_demo_files_carry_the_placeholder_classes(path):
+    # Rerun python -m context_sources.placeholder_classes / context_sources.scenarios after changing the rule.
+    lines = (ROOT / "data" / path).read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    assert rows == [placeholders.annotate(dict(row)) for row in rows]
+    assert all(row.get("class_source") == "placeholder" for row in rows if "signal_class" in row)
+
+
+def test_report_marks_placeholder_classes_and_not_real_ones():
+    report = build_site_report(
+        rows({"a": {"signal_class": "wifi", "class_source": "placeholder"}, "b": {"signal_class": "bluetooth"}})
+    )
+    by_id = {item["id"]: item for item in report["signals"]}
+    assert by_id["a"]["classifier"]["source"] == "placeholder"
+    assert "source" not in by_id["b"]["classifier"]
+
+
+# --- licence warning -----------------------------------------------------------
+
+
+def test_licence_warning_comes_from_training_data_licences():
+    closed = [window("other_ism", "r", "train", 1e6, dataset="rtl_433", licence="none stated")]
+    open_test_only = [window("other_ism", "s", "test", 1e6, dataset="ds_c", licence="none stated")]
+    classes = build.build_reliability(METRICS, ROUTING, ROWS + closed + open_test_only)["classes"]
+    warning = classes["other_ism"]["licence_warning"]
+    assert warning["text"] == "Training data not licensed for sharing; being replaced."
+    assert warning["datasets"] == ["rtl_433"]  # ds_c is only in the test split
+    assert warning["issues"] == {"rtl_433": "https://github.com/merbanan/rtl_433_tests/issues/279"}
+    assert "licence_warning" not in classes["wifi"]  # CC BY 4.0 and NIST are open
+
+
+def test_licence_warning_clears_when_the_training_data_is_open():
+    retrained = [window("other_ism", "r", "train", 1e6, dataset="new_open_set", licence="CC BY 4.0")]
+    assert "licence_warning" not in build.build_reliability(METRICS, ROUTING, ROWS + retrained)["classes"]["other_ism"]
+
+
+def test_committed_reliability_warns_only_about_other_ism():
+    classes = json.loads(reliability.RELIABILITY_FILE.read_text(encoding="utf-8"))["classes"]
+    assert [name for name, entry in classes.items() if "licence_warning" in entry] == ["other_ism"]

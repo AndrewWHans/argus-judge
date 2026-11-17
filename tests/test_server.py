@@ -349,8 +349,10 @@ def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
 def fake_run_with_site_check(questions, observations):
     # Laya is faked; the site check is the real one, since it decides the verdict.
     return [
-        {**row, "lookup": result}
-        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations))
+        {**row, "lookup": result, **analysis.classifier_fields(observation)}
+        for row, result, observation in zip(
+            fake_run(questions, observations), lookup.check_all(observations), observations
+        )
     ]
 
 
@@ -448,3 +450,14 @@ def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):
     assert signals["0"]["classifier"]["compatibility"]["status"] == "not_supported"
     assert "classifier" not in signals["1"]
     assert "Signal classifier" in client.get("/context").json()["context"]
+
+
+def test_demo_scan_marks_its_classes_as_placeholders(scene_client):
+    signals = scene_client.post("/scan", json={"scene": "campus"}).json()["summary"]["site_report"]["signals"]
+    classified = [item for item in signals if "classifier" in item]
+    assert classified, "the campus demo should carry sample classes"
+    assert all(item["classifier"]["source"] == "placeholder" for item in classified)
+    by_id = {item["id"]: item for item in signals}
+    assert by_id["0"]["classifier"]["signal_class"] == "wifi"
+    assert by_id["6"]["classifier"]["signal_class"] == "gnss_jammer"
+    assert "sample class for the demo" in scene_client.get("/context").json()["context"]

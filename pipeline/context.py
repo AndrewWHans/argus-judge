@@ -63,8 +63,12 @@ def classifier_info(row):
     """How far to trust the signal classifier's class for this row, or None if it has no class.
 
     Tier and note always; radio compatibility too when the capture's sample rate is known.
+    A placeholder class (demo files) is marked with source "placeholder".
     """
-    return describe_class(row.get("signal_class"), row.get("sample_rate_hz"))
+    info = describe_class(row.get("signal_class"), row.get("sample_rate_hz"))
+    if info and row.get("class_source"):
+        info["source"] = row["class_source"]
+    return info
 
 
 def _signal_entry(row):
@@ -105,7 +109,8 @@ def _classifier_section(rows):
         radio = ""
         if "compatibility" in info:
             radio = f" Radio: {info['compatibility']['status'].replace('_', ' ')}. {info['compatibility']['reason']}"
-        lines.append(f"- {name} ({', '.join(found['ids'])}): {tested}. {info['note']}{radio}")
+        sample = " This is a sample class for the demo, not a classifier result." if info.get("source") == "placeholder" else ""
+        lines.append(f"- {name} ({', '.join(found['ids'])}): {tested}. {info['note']}{radio}{sample}")
     lines.append(
         "When you mention a class, say how well tested it is in plain words. A limited or not tested class "
         "is a hint, not a finding."
