@@ -1,0 +1,158 @@
+{
+  "generated_by": "scripts/build_reliability.py",
+  "rule": "supported: the radio's sample rate covers the signal's widest usual bandwidth and the model was trained on recordings at that rate or lower; partial: only the bandwidth fits; not_supported: the signal is wider than the radio captures.",
+  "radios": [
+    {
+      "id": "hackrf_one",
+      "name": "HackRF One",
+      "sample_rate_hz": 20000000.0
+    },
+    {
+      "id": "rtl_sdr",
+      "name": "RTL-SDR / RadioHound node",
+      "sample_rate_hz": 2400000.0
+    },
+    {
+      "id": "usrp_b205mini",
+      "name": "USRP B205mini",
+      "sample_rate_hz": 56000000.0
+    }
+  ],
+  "signal_bandwidth_hz": {
+    "wifi": {
+      "min": 20000000.0,
+      "max": 20000000.0,
+      "text": "20 MHz"
+    },
+    "bluetooth": {
+      "min": 1000000.0,
+      "max": 2000000.0,
+      "text": "1-2 MHz"
+    },
+    "drone_link": {
+      "min": 10000000.0,
+      "max": 20000000.0,
+      "text": "10-20 MHz"
+    },
+    "gnss_jammer": {
+      "min": 2000000.0,
+      "max": 20000000.0,
+      "text": "2-20 MHz"
+    },
+    "lora": {
+      "min": 125000.0,
+      "max": 500000.0,
+      "text": "0.125-0.5 MHz"
+    },
+    "other_ism": {
+      "min": 0.0,
+      "max": 1000000.0,
+      "text": "under 1 MHz"
+    },
+    "pulsed_radar": {
+      "min": 7000000.0,
+      "max": 7000000.0,
+      "text": "about 7 MHz"
+    }
+  },
+  "compatibility": {
+    "wifi": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "HackRF One captures 20 MS/s, enough for Wi-Fi (up to 20 MHz), and the model was trained on recordings at 20 MS/s or less."
+      },
+      "rtl_sdr": {
+        "status": "not_supported",
+        "reason": "Wi-Fi can be up to 20 MHz wide, more than RTL-SDR / RadioHound node captures at 2.4 MS/s."
+      },
+      "usrp_b205mini": {
+        "status": "supported",
+        "reason": "USRP B205mini captures 56 MS/s, enough for Wi-Fi (up to 20 MHz), and the model was trained on recordings at 20 MS/s or less."
+      }
+    },
+    "bluetooth": {
+      "hackrf_one": {
+        "status": "partial",
+        "reason": "Bluetooth fits in HackRF One's 20 MS/s, but every training recording was made at 30 MS/s or more, so results at this rate are untested."
+      },
+      "rtl_sdr": {
+        "status": "partial",
+        "reason": "Bluetooth fits in RTL-SDR / RadioHound node's 2.4 MS/s, but every training recording was made at 30 MS/s or more, so results at this rate are untested."
+      },
+      "usrp_b205mini": {
+        "status": "supported",
+        "reason": "USRP B205mini captures 56 MS/s, enough for Bluetooth (up to 2 MHz), and the model was trained on recordings at 30 MS/s or less."
+      }
+    },
+    "drone_link": {
+      "hackrf_one": {
+        "status": "partial",
+        "reason": "Drone link fits in HackRF One's 20 MS/s, but every training recording was made at 120 MS/s or more, so results at this rate are untested."
+      },
+      "rtl_sdr": {
+        "status": "not_supported",
+        "reason": "Drone link can be up to 20 MHz wide, more than RTL-SDR / RadioHound node captures at 2.4 MS/s."
+      },
+      "usrp_b205mini": {
+        "status": "partial",
+        "reason": "Drone link fits in USRP B205mini's 56 MS/s, but every training recording was made at 120 MS/s or more, so results at this rate are untested."
+      }
+    },
+    "gnss_jammer": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "HackRF One captures 20 MS/s, enough for GPS jammer (up to 20 MHz), and the model was trained on recordings at 10 MS/s or less."
+      },
+      "rtl_sdr": {
+        "status": "not_supported",
+        "reason": "GPS jammer can be up to 20 MHz wide, more than RTL-SDR / RadioHound node captures at 2.4 MS/s."
+      },
+      "usrp_b205mini": {
+        "status": "supported",
+        "reason": "USRP B205mini captures 56 MS/s, enough for GPS jammer (up to 20 MHz), and the model was trained on recordings at 10 MS/s or less."
+      }
+    },
+    "lora": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "HackRF One captures 20 MS/s, enough for LoRa (up to 0.5 MHz), and the model was trained on recordings at 0.25 MS/s or less."
+      },
+      "rtl_sdr": {
+        "status": "supported",
+        "reason": "RTL-SDR / RadioHound node captures 2.4 MS/s, enough for LoRa (up to 0.5 MHz), and the model was trained on recordings at 0.25 MS/s or less."
+      },
+      "usrp_b205mini": {
+        "status": "supported",
+        "reason": "USRP B205mini captures 56 MS/s, enough for LoRa (up to 0.5 MHz), and the model was trained on recordings at 0.25 MS/s or less."
+      }
+    },
+    "other_ism": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "HackRF One captures 20 MS/s, enough for Other sensors and remotes (up to 1 MHz), and the model was trained on recordings at 0.25 MS/s or less."
+      },
+      "rtl_sdr": {
+        "status": "supported",
+        "reason": "RTL-SDR / RadioHound node captures 2.4 MS/s, enough for Other sensors and remotes (up to 1 MHz), and the model was trained on recordings at 0.25 MS/s or less."
+      },
+      "usrp_b205mini": {
+        "status": "supported",
+        "reason": "USRP B205mini captures 56 MS/s, enough for Other sensors and remotes (up to 1 MHz), and the model was trained on recordings at 0.25 MS/s or less."
+      }
+    },
+    "pulsed_radar": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "HackRF One captures 20 MS/s, enough for Pulsed radar (up to 7 MHz), and the model was trained on recordings at 10 MS/s or less."
+      },
+      "rtl_sdr": {
+        "status": "not_supported",
+        "reason": "Pulsed radar can be up to 7 MHz wide, more than RTL-SDR / RadioHound node captures at 2.4 MS/s."
+      },
+      "usrp_b205mini": {
+        "status": "supported",
+        "reason": "USRP B205mini captures 56 MS/s, enough for Pulsed radar (up to 7 MHz), and the model was trained on recordings at 10 MS/s or less."
+      }
+    }
+  }
+}
