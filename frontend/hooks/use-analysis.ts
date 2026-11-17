@@ -23,6 +23,8 @@ export type SiteReport = {
     reason: string;
     check_next: string;
     protected: boolean;
+    /** Only on signals the classifier labelled (pipeline/context.py classifier_info). */
+    classifier?: ClassifierInfo;
   }[];
   more_flagged: number;
   /** Every signal, worst first, for the category buttons. */
@@ -30,6 +32,18 @@ export type SiteReport = {
   questions: string[];
   /** A scene's jamming assessment, when flagged: the verdict is then "Possible jamming". */
   jamming?: JammingAssessment;
+};
+
+export type ReliabilityTier = "well_tested" | "limited" | "not_tested";
+export type RadioStatus = "supported" | "partial" | "not_supported";
+
+/** How far to trust the classifier's class for one signal (pipeline/reliability.py describe). */
+export type ClassifierInfo = {
+  signal_class: string;
+  name?: string;
+  tier: ReliabilityTier | null;
+  note: string;
+  compatibility?: { sample_rate_hz: number; radio: string | null; status: RadioStatus; reason: string };
 };
 
 export type JammingAssessment = {

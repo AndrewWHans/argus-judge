@@ -47,6 +47,29 @@ const EN = {
 
   "verdict.jamming": "Possible jamming",
 
+  "health.howSure": "How sure?",
+  "tier.well_tested": "Well tested",
+  "tier.limited": "Limited testing",
+  "tier.not_tested": "Not tested",
+  "tier.unsure": "Classifier unsure",
+  "health.open": "Model health",
+  "health.intro":
+    "How well the signal classifier was checked on real recordings, and which radios suit each kind of signal.",
+  "health.class": "Signal",
+  "health.recordings": "Real test recordings",
+  "health.recognised": "Recognised",
+  "health.inHundred": "{n} in 100",
+  "health.data": "Data",
+  "health.dataValue": "{real} real, {synthetic} simulated",
+  "health.pickRadio": "Which radio?",
+  "health.rate": "{rate} MS/s",
+  "health.width": "Usual width: {width}",
+  "health.radioCheck": "With this recording's radio ({rate} MS/s):",
+  "health.unavailable": "Model health is not available. Run python scripts/build_reliability.py.",
+  "radio.supported": "Works",
+  "radio.partial": "Partly",
+  "radio.not_supported": "Doesn't work",
+
   "demo.badge": "Demo data",
   "demo.tipCampus": "{scene}: sample campus signals",
   "demo.tipAndrew": "{scene}: illustrative scenario by Andrew, not a real capture",
@@ -146,6 +169,29 @@ const ES: Messages = {
 
   "verdict.jamming": "Posible bloqueo de señal",
 
+  "health.howSure": "¿Qué tan seguro?",
+  "tier.well_tested": "Bien probado",
+  "tier.limited": "Pruebas limitadas",
+  "tier.not_tested": "Sin probar",
+  "tier.unsure": "Clasificador inseguro",
+  "health.open": "Estado del modelo",
+  "health.intro":
+    "Qué tan bien se comprobó el clasificador con grabaciones reales y qué radios sirven para cada tipo de señal.",
+  "health.class": "Señal",
+  "health.recordings": "Grabaciones reales de prueba",
+  "health.recognised": "Reconocida",
+  "health.inHundred": "{n} de 100",
+  "health.data": "Datos",
+  "health.dataValue": "{real} reales, {synthetic} simuladas",
+  "health.pickRadio": "¿Qué radio?",
+  "health.rate": "{rate} MS/s",
+  "health.width": "Ancho habitual: {width}",
+  "health.radioCheck": "Con la radio de esta grabación ({rate} MS/s):",
+  "health.unavailable": "El estado del modelo no está disponible. Ejecuta python scripts/build_reliability.py.",
+  "radio.supported": "Funciona",
+  "radio.partial": "En parte",
+  "radio.not_supported": "No funciona",
+
   "demo.badge": "Datos de demostración",
   "demo.tipCampus": "{scene}: señales de muestra del campus",
   "demo.tipAndrew": "{scene}: escenario ilustrativo de Andrew, no es una captura real",
@@ -241,6 +287,29 @@ const FR: Messages = {
   "scene.jamming": "Brouillage",
 
   "verdict.jamming": "Brouillage possible",
+
+  "health.howSure": "Quelle fiabilité ?",
+  "tier.well_tested": "Bien testé",
+  "tier.limited": "Tests limités",
+  "tier.not_tested": "Non testé",
+  "tier.unsure": "Classifieur incertain",
+  "health.open": "État du modèle",
+  "health.intro":
+    "À quel point le classifieur a été vérifié sur de vrais enregistrements, et quelles radios conviennent à chaque type de signal.",
+  "health.class": "Signal",
+  "health.recordings": "Enregistrements réels de test",
+  "health.recognised": "Reconnu",
+  "health.inHundred": "{n} sur 100",
+  "health.data": "Données",
+  "health.dataValue": "{real} réels, {synthetic} simulés",
+  "health.pickRadio": "Quelle radio ?",
+  "health.rate": "{rate} MS/s",
+  "health.width": "Largeur habituelle : {width}",
+  "health.radioCheck": "Avec la radio de cet enregistrement ({rate} MS/s) :",
+  "health.unavailable": "L'état du modèle n'est pas disponible. Lancez python scripts/build_reliability.py.",
+  "radio.supported": "Fonctionne",
+  "radio.partial": "En partie",
+  "radio.not_supported": "Ne fonctionne pas",
 
   "demo.badge": "Données de démo",
   "demo.tipCampus": "{scene} : signaux d'exemple du campus",
@@ -390,6 +459,24 @@ export function translate(language: Language, key: MessageKey, vars?: Record<str
 function fromTable(table: Translations, text: string, language: Language) {
   if (language === "en") return text;
   return table[text]?.[language] ?? text;
+}
+
+/** Classifier class names (mod-classifier); English comes from model_reliability.json. */
+const CLASS_NAMES: Translations = {
+  wifi: { es: "Wi-Fi", fr: "Wi-Fi" },
+  bluetooth: { es: "Bluetooth", fr: "Bluetooth" },
+  drone_link: { es: "Enlace de dron", fr: "Liaison de drone" },
+  gnss_jammer: { es: "Inhibidor de GPS", fr: "Brouilleur GPS" },
+  lora: { es: "LoRa", fr: "LoRa" },
+  other_ism: { es: "Otros sensores y mandos", fr: "Autres capteurs et télécommandes" },
+  pulsed_radar: { es: "Radar de impulsos", fr: "Radar à impulsions" },
+  background: { es: "Fondo (sin señal)", fr: "Fond (pas de signal)" },
+};
+
+/** A classifier class in the chosen language, falling back to its English name or id. */
+export function translateClass(signalClass: string, englishName: string | undefined, language: Language) {
+  if (language !== "en" && CLASS_NAMES[signalClass]) return CLASS_NAMES[signalClass][language];
+  return englishName ?? signalClass;
 }
 
 /** An everyday category name ("Drones", "Aircraft"), or the English text when unknown. */
