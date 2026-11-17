@@ -21,6 +21,7 @@ class and radio whether it is supported (rules in pipeline/reliability.py).
 import argparse
 import gzip
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -82,6 +83,30 @@ BANDWIDTH_TEXT = {
 }
 
 
+# Licences that allow training and sharing. Anything else (including "none stated") gets a warning.
+OPEN_LICENCE = re.compile(r"^(CC[ -]?BY|CC0|NIST open licen[cs]e|MIT|Apache|BSD|GPL|public domain)", re.IGNORECASE)
+# Where the licence question for a dataset is being tracked, if anywhere.
+LICENCE_ISSUES = {"rtl_433": "https://github.com/merbanan/rtl_433_tests/issues/279"}
+LICENCE_WARNING = "Training data not licensed for sharing; being replaced."
+
+
+def licence_warning(licences, training_datasets):
+    """A warning when any dataset this class trained on lacks an open licence, else None."""
+    closed = sorted(
+        dataset
+        for dataset in training_datasets
+        if not all(OPEN_LICENCE.match(text.strip()) for text in licences.get(dataset, {"not stated"}))
+    )
+    if not closed:
+        return None
+    return {
+        "text": LICENCE_WARNING,
+        "datasets": closed,
+        "licences": {dataset: "; ".join(sorted(licences[dataset])) for dataset in closed},
+        "issues": {dataset: LICENCE_ISSUES[dataset] for dataset in closed if dataset in LICENCE_ISSUES},
+    }
+
+
 def read_manifest(path=MANIFEST):
     with gzip.open(path, "rt", encoding="utf-8") as handle:
         for line in handle:
@@ -97,6 +122,7 @@ def class_stats(rows):
             "real": set(),
             "synthetic": set(),
             "datasets": set(),
+            "training_datasets": set(),
             "rates": [],
             "training_rates": [],
         }
@@ -113,6 +139,7 @@ def class_stats(rows):
         entry["rates"].append(row["native_rate_hz"])
         if row["split"] == "train":
             entry["training_rates"].append(row["native_rate_hz"])
+            entry["training_datasets"].add(row["dataset"])
         licences[row["dataset"]].add(row.get("license") or "not stated")
     return stats, licences
 
@@ -186,6 +213,10 @@ def build_reliability(metrics_by_model, routing, rows):
             "tier": tier_name,
             "note": note(display, tier_name, test_recordings, tier_recall or 0.0, len(entry["real"]), len(entry["synthetic"])),
         }
+        # Set from the licence strings, so it clears by itself once the class is retrained on open data.
+        warning = licence_warning(licences, entry["training_datasets"])
+        if warning:
+            classes[name]["licence_warning"] = warning
     return {
         "generated_by": "scripts/build_reliability.py",
         "sources": {
