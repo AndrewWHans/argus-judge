@@ -25,6 +25,8 @@ python -m pipeline.lookup data/observations-site-demo.jsonl
 | `remote_id.json` | Where drones broadcast Remote ID, and what each message carries | [Open Drone ID](https://github.com/opendroneid) (`opendroneid.h`), ASTM F3411 |
 | `site.json` | The demo site: Notre Dame campus, its expected bands, restricted list and nearby features | Hand-written. Fill `nearby` from OpenStreetMap with `python -m context_sources.osm_site` |
 | `site_example_overseas.json` | Illustration of swapping the frequency list for another area. Not real allocations | Hand-written |
+| `model_reliability.json` | How far to trust each class of the signal classifier (`mod-classifier/`): real test recordings, how often each model recognised it, datasets, real vs simulated recordings, sample rates, licences, a tier (**well tested**: 10+ real test recordings and 85%+ recognised; **limited**; **not tested**: none) and a one-line note | Built by `python scripts/build_reliability.py` from the wave-5 runs and manifest. Do not edit by hand |
+| `radios.json` | Three radios (HackRF One 20 MS/s, RTL-SDR / RadioHound 2.4 MS/s, USRP B205mini 56 MS/s), the usual width of each class, and per class and radio: **supported** (the radio is fast enough and the model was trained at that rate or lower), **partial** (fast enough, but not trained at that rate) or **not supported**, with a reason | Same script; radios and widths are set at its top |
 
 ## Optional fields in a data file
 
