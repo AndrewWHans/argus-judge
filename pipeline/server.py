@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import analysis, checkpoint
+from pipeline import analysis, checkpoint, reliability
 from pipeline.context import build_context, build_summary
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
 from pipeline.lookup import check_all, load_site, provenance
@@ -253,6 +253,16 @@ def scene(name: str = "campus"):
         "signals": signals,
         "location": _location(),
     }
+
+
+@app.get("/model-health")
+def model_health():
+    """How reliable each classifier class is, and which radios suit it (data/context/, from
+    scripts/build_reliability.py). Read-only; nothing here runs a model."""
+    found = reliability.load()
+    if found is None:
+        return _error(404, "No model reliability data. Run python scripts/build_reliability.py.")
+    return found
 
 
 @app.post("/scan")

@@ -411,3 +411,40 @@ def test_each_andrew_scene_plays_on_the_scan_page(client):
         scene = client.get("/scene", params={"name": name}).json()
         assert scene["badge"] == ANDREW
         assert len(scene["signals"]) == count
+
+
+def test_model_health_returns_the_class_table_and_radios(client):
+    res = client.get("/model-health")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["reliability"]["classes"]["wifi"]["tier"] == "well_tested"
+    assert {radio["id"] for radio in data["radios"]["radios"]} == {"hackrf_one", "rtl_sdr", "usrp_b205mini"}
+
+
+def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):
+    def fake_run_keeping_classifier(questions, observations):
+        return [
+            {**row, "lookup": result, **analysis.classifier_fields(observation)}
+            for row, result, observation in zip(
+                fake_run(questions, observations), lookup.check_all(observations), observations
+            )
+        ]
+
+    monkeypatch.setattr(analysis, "run", fake_run_keeping_classifier)
+    data = [
+        {
+            "id": 0,
+            "center_frequency_hz": 2437000000,
+            "bandwidth_hz": 20000000,
+            "modulation": "unknown",
+            "signal_class": "wifi",
+            "sample_rate_hz": 2.4e6,
+        },
+        {"id": 1, "center_frequency_hz": 2441000000, "bandwidth_hz": 1000000, "modulation": "unknown"},
+    ]
+    summary = client.post("/classify", json=body(data=json.dumps(data))).json()["summary"]
+    signals = {item["id"]: item for item in summary["site_report"]["signals"]}
+    assert signals["0"]["classifier"]["tier"] == "well_tested"
+    assert signals["0"]["classifier"]["compatibility"]["status"] == "not_supported"
+    assert "classifier" not in signals["1"]
+    assert "Signal classifier" in client.get("/context").json()["context"]
