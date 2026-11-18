@@ -4,13 +4,16 @@ import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import { useStreamRuntime } from "@assistant-ui/react-langchain";
 
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
+import { DataPage } from "@/components/data-page";
 import { DemoBadge, DemoControlsShortcut } from "@/components/demo-controls";
 import { LanguageMenu, LanguageSync } from "@/components/language-menu";
 import { Library } from "@/components/library";
+import { useView } from "@/hooks/use-view";
 import { useT } from "@/lib/i18n";
 
 export function Assistant() {
   const { t } = useT();
+  const view = useView((state) => state.view);
   const apiUrl =
     process.env.NEXT_PUBLIC_LANGGRAPH_API_URL || "http://localhost:2024";
 
@@ -27,9 +30,15 @@ export function Assistant() {
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="relative flex h-full min-h-0 flex-col md:flex-row">
         <Library />
-        <div className="min-h-0 min-w-0 flex-1">
+        {/* The scan and chat stay mounted while the Data page is open, so nothing restarts. */}
+        <div className="min-h-0 min-w-0 flex-1" hidden={view !== "scan"}>
           <Thread />
         </div>
+        {view === "data" && (
+          <div className="min-h-0 min-w-0 flex-1">
+            <DataPage />
+          </div>
+        )}
         <div className="absolute top-[13px] right-5 z-10 flex items-center gap-3">
           <LanguageMenu />
           <p className="text-muted-foreground pointer-events-none flex items-center gap-2 text-sm font-normal">

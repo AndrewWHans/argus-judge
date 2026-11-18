@@ -3,6 +3,8 @@
 import { DemoControlsSection } from "@/components/demo-controls";
 import { Button } from "@/components/ui/button";
 import { useAnalysis, type AnalysisSummary } from "@/hooks/use-analysis";
+import { useView } from "@/hooks/use-view";
+import { useT } from "@/lib/i18n";
 import { inspectFile, MAX_FILE_BYTES, type FileCheck, type LayaRole } from "@/lib/laya-files";
 import { cn } from "@/lib/utils";
 import {
@@ -340,6 +342,8 @@ export function Library() {
         })}
       </div>
 
+      <DataViewButton />
+
       <div
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-3",
@@ -546,5 +550,26 @@ export function Library() {
         }}
       />
     </aside>
+  );
+}
+
+/** Opens the Data page in the main area. Styled like the Knowledge and Data tabs above it. */
+function DataViewButton() {
+  const { t } = useT();
+  const view = useView((state) => state.view);
+  const setView = useView((state) => state.setView);
+  const active = view === "data";
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={() => setView(active ? "scan" : "data")}
+      className={cn(
+        "h-8 w-full shrink-0 rounded-lg text-sm transition-colors",
+        active ? "bg-secondary text-foreground" : "bg-muted/60 text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {t("data.open")}
+    </button>
   );
 }

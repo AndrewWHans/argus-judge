@@ -42,7 +42,7 @@ const SHOWN_FIRST = 3;
  * The verdict in the chosen language. Rebuilt from the counts with the same wording as
  * build_site_report in pipeline/context.py, so it can be translated.
  */
-function verdictText(
+export function verdictText(
   report: SiteReportData,
   t: (key: MessageKey, vars?: Record<string, string | number>) => string,
 ): { headline: string; explain: string; explainInEnglish?: boolean } {

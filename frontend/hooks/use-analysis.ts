@@ -23,6 +23,9 @@ export type SiteReport = {
     reason: string;
     check_next: string;
     protected: boolean;
+    /** Where it was heard and the band it matched (pipeline/lookup.py check); absent in older results. */
+    frequency_hz?: number | null;
+    band?: string | null;
     /** Only on signals the classifier labelled (pipeline/context.py classifier_info). */
     classifier?: ClassifierInfo;
   }[];
