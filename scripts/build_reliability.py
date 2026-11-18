@@ -4,15 +4,20 @@
 
 Reads, from mod-classifier/:
 - runs/crc/{cnn2d_v1_w5,baseline_lightgbm_v1_w5,baseline_knn_v1_w5}/metrics.json:
-  per-class recall on the test split (splits.test.window.per_class);
+  per-class recall and the confusion matrix on the test split (splits.test.window),
+  the headline accuracy and the run date;
 - runs/crc/routing_w5.json: which model handles which band;
 - data/manifest_w5.jsonl.gz: every window, with its class, dataset, recording,
   split, real/synthetic flag, native sample rate and licence.
 
-Per class it writes the number of real test recordings, recall per model, datasets,
-real and synthetic recording counts, native sample rates (all data and training
-only), the licence of each dataset, a tier and a one-line note. The tier uses the
-recall of the model the routing table picks for the bands where the class appears.
+Per class it writes the number of real test recordings, recall per model and the
+best of them, the routed model (the one the routing table picks for the bands where
+the class appears; its recall sets the tier), what the routed model most often
+mistakes the class for (from its test confusion matrix), datasets, whether the
+recordings are real or simulated, real and synthetic recording counts, training
+windows, native sample rates (all data and training only), the licence of each
+dataset, a tier and a one-line note. It also writes the run, the headline test
+accuracy of the CNN, and per dataset whether it is real or simulated and its licence.
 
 radios.json lists three radios and the usual width of each class, and works out per
 class and radio whether it is supported (rules in pipeline/reliability.py).
@@ -44,6 +49,9 @@ RUNS = CLASSIFIER / "runs" / "crc"
 MANIFEST = CLASSIFIER / "data" / "manifest_w5.jsonl.gz"
 OUT = ROOT / "data" / "context"
 MODELS = ("cnn2d_v1_w5", "baseline_lightgbm_v1_w5", "baseline_knn_v1_w5")
+RUN = "w5"
+# The model whose test accuracy is the headline figure.
+HEADLINE_MODEL = MODELS[0]
 
 NAMES = {
     "wifi": "Wi-Fi",
@@ -125,9 +133,11 @@ def class_stats(rows):
             "training_datasets": set(),
             "rates": [],
             "training_rates": [],
+            "training_windows": 0,
         }
     )
     licences = defaultdict(set)
+    datasets = defaultdict(lambda: {"classes": set(), "real": False, "synthetic": False})
     for row in rows:
         entry = stats[row["label"]]
         recording = (row["dataset"], row["recording_id"])
@@ -138,10 +148,13 @@ def class_stats(rows):
         entry["datasets"].add(row["dataset"])
         entry["rates"].append(row["native_rate_hz"])
         if row["split"] == "train":
+            entry["training_windows"] += 1
             entry["training_rates"].append(row["native_rate_hz"])
             entry["training_datasets"].add(row["dataset"])
         licences[row["dataset"]].add(row.get("license") or "not stated")
-    return stats, licences
+        datasets[row["dataset"]]["classes"].add(row["label"])
+        datasets[row["dataset"]]["real" if row["is_real"] else "synthetic"] = True
+    return stats, licences, datasets
 
 
 def tier_models(routing):
@@ -152,6 +165,43 @@ def tier_models(routing):
             weight[name][route["model"]] += route.get("val_windows", 0)
     chosen = {name: max(models, key=models.get) for name, models in weight.items()}
     return chosen, routing.get("fallback_model", MODELS[0])
+
+
+def real_or_simulated(real, synthetic):
+    """'real', 'simulated' or 'both', from whether there is any real and any synthetic data."""
+    if real and synthetic:
+        return "both"
+    return "real" if real else "simulated"
+
+
+def most_confused_with(metrics, name):
+    """The class this model most often predicts instead of `name` on the test split, and how often.
+
+    From the test confusion matrix (rows: true class, columns: predicted). None when the class
+    has no test windows or the model never got it wrong.
+    """
+    if not metrics:
+        return None
+    classes = metrics.get("classes")
+    confusion = metrics.get("splits", {}).get("test", {}).get("window", {}).get("confusion")
+    if not classes or not confusion or name not in classes:
+        return None
+    row = confusion[classes.index(name)]
+    total = sum(row)
+    wrong = [(count, other) for other, count in zip(classes, row) if other != name and count > 0]
+    if not total or not wrong:
+        return None
+    count, other = max(wrong)
+    return {"class": other, "name": NAMES.get(other, other), "share": round(count / total, 4)}
+
+
+def best_recall(recall):
+    """The model with the highest test recall for a class, or None when no model was scored on it."""
+    scored = [(value, model) for model, value in recall.items() if value is not None]
+    if not scored:
+        return None
+    value, model = max(scored)
+    return {"model": model, "recall": round(value, 4)}
 
 
 def _pct(recall):
@@ -175,7 +225,7 @@ def note(name, tier_name, test_recordings, recall, real, synthetic):
 
 
 def build_reliability(metrics_by_model, routing, rows):
-    stats, licences = class_stats(rows)
+    stats, licences, datasets = class_stats(rows)
     chosen, fallback = tier_models(routing)
     per_model = {model: metrics["splits"]["test"]["window"]["per_class"] for model, metrics in metrics_by_model.items()}
     names = list(routing.get("classes") or []) or sorted(stats)
@@ -193,6 +243,7 @@ def build_reliability(metrics_by_model, routing, rows):
         if recall.get(model) is None:
             model = fallback
         tier_recall = recall.get(model)
+        real, synthetic = len(entry["real"]), len(entry["synthetic"])
         test_recordings = len(entry["test"])
         tier_name = tier(test_recordings, tier_recall)
         display = NAMES.get(name, name)
@@ -200,10 +251,15 @@ def build_reliability(metrics_by_model, routing, rows):
             "name": display,
             "test_recordings": test_recordings,
             "recall": {model_name: None if value is None else round(value, 4) for model_name, value in recall.items()},
-            "tier_model": model,
+            "best_recall": best_recall(recall),
+            # The model the routing table uses for this class; its recall sets the tier.
+            "routed_model": model,
             "tier_recall": None if tier_recall is None else round(tier_recall, 4),
+            "most_confused_with": most_confused_with(metrics_by_model.get(model), name),
             "datasets": sorted(entry["datasets"]),
-            "recordings": {"real": len(entry["real"]), "synthetic": len(entry["synthetic"])},
+            "real_or_simulated": real_or_simulated(real, synthetic),
+            "recordings": {"real": real, "synthetic": synthetic},
+            "training_windows": entry["training_windows"],
             "native_rate_hz": {"min": min(entry["rates"]), "max": max(entry["rates"])},
             "training_rate_hz": {
                 "min": min(entry["training_rates"]) if entry["training_rates"] else None,
@@ -211,14 +267,23 @@ def build_reliability(metrics_by_model, routing, rows):
             },
             "licences": {dataset: "; ".join(sorted(licences[dataset])) for dataset in sorted(entry["datasets"])},
             "tier": tier_name,
-            "note": note(display, tier_name, test_recordings, tier_recall or 0.0, len(entry["real"]), len(entry["synthetic"])),
+            "note": note(display, tier_name, test_recordings, tier_recall or 0.0, real, synthetic),
         }
         # Set from the licence strings, so it clears by itself once the class is retrained on open data.
         warning = licence_warning(licences, entry["training_datasets"])
         if warning:
             classes[name]["licence_warning"] = warning
+    lead = metrics_by_model.get(HEADLINE_MODEL) or {}
+    accuracy = (lead.get("headline") or {}).get("window_accuracy")
     return {
         "generated_by": "scripts/build_reliability.py",
+        "run": RUN,
+        "headline": {
+            "model": HEADLINE_MODEL,
+            "window_accuracy": None if accuracy is None else round(accuracy, 4),
+            "test_windows": (lead.get("headline") or {}).get("n_windows"),
+            "created": (lead.get("meta") or {}).get("created"),
+        },
         "sources": {
             "metrics": [f"mod-classifier/runs/crc/{model}/metrics.json" for model in metrics_by_model],
             "routing": "mod-classifier/runs/crc/routing_w5.json",
@@ -232,6 +297,16 @@ def build_reliability(metrics_by_model, routing, rows):
         "models": list(metrics_by_model),
         "routing_note": routing.get("note"),
         "classes": classes,
+        "datasets": {
+            dataset: {
+                "real_or_simulated": real_or_simulated(found["real"], found["synthetic"]),
+                "licence": "; ".join(sorted(licences[dataset])),
+                "open_licence": all(OPEN_LICENCE.match(text.strip()) for text in licences[dataset]),
+                "classes": sorted(found["classes"]),
+                **({"issue": LICENCE_ISSUES[dataset]} if dataset in LICENCE_ISSUES else {}),
+            }
+            for dataset, found in sorted(datasets.items())
+        },
     }
 
 

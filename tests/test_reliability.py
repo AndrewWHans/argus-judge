@@ -57,8 +57,14 @@ def window(label, recording, split, rate, real=True, dataset="ds_a", licence="CC
     }
 
 
-def metrics(recalls):
-    return {"splits": {"test": {"window": {"per_class": {name: {"recall": value} for name, value in recalls.items()}}}}}
+def metrics(recalls, confusion=None):
+    window = {"per_class": {name: {"recall": value} for name, value in recalls.items()}}
+    if confusion:
+        window["confusion"] = confusion
+    return {"classes": CLASSES, "splits": {"test": {"window": window}}}
+
+
+CLASSES = ["wifi", "bluetooth", "pulsed_radar"]
 
 
 ROWS = (
@@ -78,8 +84,13 @@ ROUTING = {
     "routes": {"band": {"ism_2400": {"model": "baseline_lightgbm_v1_w5", "classes_seen": ["wifi", "bluetooth"], "val_windows": 100}}},
 }
 METRICS = {
-    "cnn2d_v1_w5": metrics({"wifi": 0.70, "bluetooth": 0.9}),
-    "baseline_lightgbm_v1_w5": metrics({"wifi": 0.95, "bluetooth": 0.99}),
+    "cnn2d_v1_w5": {
+        **metrics({"wifi": 0.70, "bluetooth": 0.9}),
+        "headline": {"window_accuracy": 0.91444, "n_windows": 120},
+        "meta": {"created": "2026-11-13T02:03:23+00:00"},
+    },
+    # Rows are the true class, columns the prediction (CLASSES order).
+    "baseline_lightgbm_v1_w5": metrics({"wifi": 0.95, "bluetooth": 0.99}, [[95, 4, 1], [1, 99, 0], [0, 0, 0]]),
     "baseline_knn_v1_w5": metrics({"wifi": 0.5}),
 }
 
@@ -88,7 +99,7 @@ def test_script_counts_real_test_recordings_and_picks_the_routed_model():
     classes = build.build_reliability(METRICS, ROUTING, ROWS)["classes"]
     wifi = classes["wifi"]
     assert wifi["test_recordings"] == 12
-    assert wifi["tier_model"] == "baseline_lightgbm_v1_w5" and wifi["tier_recall"] == 0.95
+    assert wifi["routed_model"] == "baseline_lightgbm_v1_w5" and wifi["tier_recall"] == 0.95
     assert wifi["recall"] == {"cnn2d_v1_w5": 0.7, "baseline_lightgbm_v1_w5": 0.95, "baseline_knn_v1_w5": 0.5}
     assert wifi["tier"] == "well_tested"
     assert wifi["datasets"] == ["ds_a", "ds_b"]
@@ -107,9 +118,45 @@ def test_script_counts_real_test_recordings_and_picks_the_routed_model():
 def test_script_marks_a_simulated_only_class_not_tested_and_falls_back_to_the_default_model():
     radar = build.build_reliability(METRICS, ROUTING, ROWS)["classes"]["pulsed_radar"]
     assert radar["tier"] == "not_tested" and radar["test_recordings"] == 0
-    assert radar["tier_model"] == "cnn2d_v1_w5" and radar["tier_recall"] is None
+    assert radar["routed_model"] == "cnn2d_v1_w5" and radar["tier_recall"] is None
     assert radar["recordings"] == {"real": 0, "synthetic": 2}
     assert "only simulated" in radar["note"]
+    assert radar["real_or_simulated"] == "simulated"
+    assert radar["best_recall"] is None and radar["most_confused_with"] is None
+
+
+def test_script_adds_confusion_best_score_data_kind_and_training_windows():
+    built = build.build_reliability(METRICS, ROUTING, ROWS)
+    wifi, bluetooth = built["classes"]["wifi"], built["classes"]["bluetooth"]
+    # From the routed model's (LightGBM's) confusion row: 4 of 100 Wi-Fi windows called Bluetooth.
+    assert wifi["most_confused_with"] == {"class": "bluetooth", "name": "Bluetooth", "share": 0.04}
+    assert bluetooth["most_confused_with"] == {"class": "wifi", "name": "Wi-Fi", "share": 0.01}
+    assert wifi["best_recall"] == {"model": "baseline_lightgbm_v1_w5", "recall": 0.95}
+    assert wifi["training_windows"] == 2 and bluetooth["training_windows"] == 1
+    assert wifi["real_or_simulated"] == "real" and bluetooth["real_or_simulated"] == "both"
+    assert built["run"] == "w5"
+    assert built["headline"] == {
+        "model": "cnn2d_v1_w5",
+        "window_accuracy": 0.9144,
+        "test_windows": 120,
+        "created": "2026-11-13T02:03:23+00:00",
+    }
+    assert built["datasets"]["ds_a"] == {
+        "real_or_simulated": "both",
+        "licence": "CC BY 4.0",
+        "open_licence": True,
+        "classes": ["bluetooth", "pulsed_radar", "wifi"],
+    }
+    assert built["datasets"]["ds_b"]["open_licence"] is True
+
+
+def test_most_confused_with_needs_a_confusion_matrix_and_a_mistake():
+    assert build.most_confused_with(None, "wifi") is None
+    assert build.most_confused_with(metrics({"wifi": 1.0}), "wifi") is None
+    perfect = metrics({"wifi": 1.0}, [[10, 0, 0], [0, 5, 0], [0, 0, 0]])
+    assert build.most_confused_with(perfect, "wifi") is None
+    assert build.most_confused_with(perfect, "pulsed_radar") is None  # no test windows
+    assert build.most_confused_with(perfect, "lora") is None  # not a class of this model
 
 
 def test_script_radio_table_uses_the_widest_bandwidth_and_lowest_training_rate():
@@ -143,6 +190,20 @@ def test_committed_reliability_has_the_expected_tiers():
     assert classes["wifi"]["tier"] == "well_tested"
     assert classes["pulsed_radar"]["tier"] == "not_tested"
     assert all(entry["tier"] in reliability.TIERS for entry in classes.values())
+
+
+def test_committed_known_issues_name_their_source_and_a_valid_status():
+    issues = reliability.load_known_issues()
+    assert issues["source"] == "Gabriel's wave 5 data audit, 2026-11-16"
+    ids = [issue["id"] for issue in issues["issues"]]
+    assert len(ids) == len(set(ids)) == 6
+    for issue in issues["issues"]:
+        assert issue["status"] in issues["statuses"] == ["open", "in_progress", "fixed"]
+        assert issue["title"] and issue["detail"] and issue["fix"]
+
+
+def test_known_issues_missing_file_is_none(tmp_path):
+    assert reliability.load_known_issues(tmp_path / "nope.json") is None
 
 
 # --- describe() and context.py ----------------------------------------------

@@ -1,5 +1,12 @@
 {
   "generated_by": "scripts/build_reliability.py",
+  "run": "w5",
+  "headline": {
+    "model": "cnn2d_v1_w5",
+    "window_accuracy": 0.9144,
+    "test_windows": 34488,
+    "created": "2026-11-13T02:03:23+00:00"
+  },
   "sources": {
     "metrics": [
       "mod-classifier/runs/crc/cnn2d_v1_w5/metrics.json",
@@ -25,15 +32,26 @@
         "baseline_lightgbm_v1_w5": 0.5659,
         "baseline_knn_v1_w5": 0.5604
       },
-      "tier_model": "baseline_lightgbm_v1_w5",
+      "best_recall": {
+        "model": "cnn2d_v1_w5",
+        "recall": 0.7125
+      },
+      "routed_model": "baseline_lightgbm_v1_w5",
       "tier_recall": 0.5659,
+      "most_confused_with": {
+        "class": "wifi",
+        "name": "Wi-Fi",
+        "share": 0.4066
+      },
       "datasets": [
         "tampere"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 11,
         "synthetic": 0
       },
+      "training_windows": 2368,
       "native_rate_hz": {
         "min": 120000000.0,
         "max": 200000000.0
@@ -56,17 +74,28 @@
         "baseline_lightgbm_v1_w5": 0.9789,
         "baseline_knn_v1_w5": 0.9613
       },
-      "tier_model": "baseline_lightgbm_v1_w5",
+      "best_recall": {
+        "model": "baseline_lightgbm_v1_w5",
+        "recall": 0.9789
+      },
+      "routed_model": "baseline_lightgbm_v1_w5",
       "tier_recall": 0.9789,
+      "most_confused_with": {
+        "class": "bluetooth",
+        "name": "Bluetooth",
+        "share": 0.0197
+      },
       "datasets": [
         "dronerf",
         "nist_wifi_bt",
         "tampere"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 372,
         "synthetic": 0
       },
+      "training_windows": 44437,
       "native_rate_hz": {
         "min": 20000000.0,
         "max": 120000000.0
@@ -91,16 +120,27 @@
         "baseline_lightgbm_v1_w5": 0.978,
         "baseline_knn_v1_w5": 0.9705
       },
-      "tier_model": "baseline_lightgbm_v1_w5",
+      "best_recall": {
+        "model": "cnn2d_v1_w5",
+        "recall": 0.9971
+      },
+      "routed_model": "baseline_lightgbm_v1_w5",
       "tier_recall": 0.978,
+      "most_confused_with": {
+        "class": "wifi",
+        "name": "Wi-Fi",
+        "share": 0.022
+      },
       "datasets": [
         "nist_wifi_bt",
         "tampere"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 181,
         "synthetic": 0
       },
+      "training_windows": 21296,
       "native_rate_hz": {
         "min": 30000000.0,
         "max": 120000000.0
@@ -124,15 +164,26 @@
         "baseline_lightgbm_v1_w5": 0.9992,
         "baseline_knn_v1_w5": 0.999
       },
-      "tier_model": "baseline_lightgbm_v1_w5",
+      "best_recall": {
+        "model": "cnn2d_v1_w5",
+        "recall": 0.9997
+      },
+      "routed_model": "baseline_lightgbm_v1_w5",
       "tier_recall": 0.9992,
+      "most_confused_with": {
+        "class": "wifi",
+        "name": "Wi-Fi",
+        "share": 0.0008
+      },
       "datasets": [
         "dronerf"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 5,
         "synthetic": 0
       },
+      "training_windows": 9031,
       "native_rate_hz": {
         "min": 20000000.0,
         "max": 20000000.0
@@ -155,16 +206,27 @@
         "baseline_lightgbm_v1_w5": 0.6415,
         "baseline_knn_v1_w5": 0.8025
       },
-      "tier_model": "cnn2d_v1_w5",
+      "best_recall": {
+        "model": "cnn2d_v1_w5",
+        "recall": 0.9991
+      },
+      "routed_model": "cnn2d_v1_w5",
       "tier_recall": 0.9991,
+      "most_confused_with": {
+        "class": "other_ism",
+        "name": "Other sensors and remotes",
+        "share": 0.0006
+      },
       "datasets": [
         "gateman",
         "triangular_l1"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 14,
         "synthetic": 0
       },
+      "training_windows": 41283,
       "native_rate_hz": {
         "min": 10000000.0,
         "max": 20000000.0
@@ -188,15 +250,26 @@
         "baseline_lightgbm_v1_w5": 0.5846,
         "baseline_knn_v1_w5": 0.6034
       },
-      "tier_model": "cnn2d_v1_w5",
+      "best_recall": {
+        "model": "baseline_knn_v1_w5",
+        "recall": 0.6034
+      },
+      "routed_model": "cnn2d_v1_w5",
       "tier_recall": 0.59,
+      "most_confused_with": {
+        "class": "other_ism",
+        "name": "Other sensors and remotes",
+        "share": 0.41
+      },
       "datasets": [
         "loraiq"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 22,
         "synthetic": 0
       },
+      "training_windows": 19437,
       "native_rate_hz": {
         "min": 250000.0,
         "max": 500000.0
@@ -219,15 +292,19 @@
         "baseline_lightgbm_v1_w5": null,
         "baseline_knn_v1_w5": null
       },
-      "tier_model": "cnn2d_v1_w5",
+      "best_recall": null,
+      "routed_model": "cnn2d_v1_w5",
       "tier_recall": null,
+      "most_confused_with": null,
       "datasets": [
         "drexel_cbrs_radar"
       ],
+      "real_or_simulated": "simulated",
       "recordings": {
         "real": 0,
         "synthetic": 777
       },
+      "training_windows": 19535,
       "native_rate_hz": {
         "min": 10000000.0,
         "max": 10000000.0
@@ -250,15 +327,26 @@
         "baseline_lightgbm_v1_w5": 0.9385,
         "baseline_knn_v1_w5": 0.8583
       },
-      "tier_model": "cnn2d_v1_w5",
+      "best_recall": {
+        "model": "baseline_lightgbm_v1_w5",
+        "recall": 0.9385
+      },
+      "routed_model": "cnn2d_v1_w5",
       "tier_recall": 0.918,
+      "most_confused_with": {
+        "class": "lora",
+        "name": "LoRa",
+        "share": 0.082
+      },
       "datasets": [
         "rtl_433"
       ],
+      "real_or_simulated": "real",
       "recordings": {
         "real": 333,
         "synthetic": 0
       },
+      "training_windows": 21021,
       "native_rate_hz": {
         "min": 250000.0,
         "max": 2560000.0
@@ -284,6 +372,77 @@
           "rtl_433": "https://github.com/merbanan/rtl_433_tests/issues/279"
         }
       }
+    }
+  },
+  "datasets": {
+    "drexel_cbrs_radar": {
+      "real_or_simulated": "simulated",
+      "licence": "CC BY 4.0",
+      "open_licence": true,
+      "classes": [
+        "pulsed_radar"
+      ]
+    },
+    "dronerf": {
+      "real_or_simulated": "real",
+      "licence": "CC BY 4.0",
+      "open_licence": true,
+      "classes": [
+        "background",
+        "wifi"
+      ]
+    },
+    "gateman": {
+      "real_or_simulated": "real",
+      "licence": "CC BY 4.0",
+      "open_licence": true,
+      "classes": [
+        "gnss_jammer"
+      ]
+    },
+    "loraiq": {
+      "real_or_simulated": "real",
+      "licence": "CC BY 4.0",
+      "open_licence": true,
+      "classes": [
+        "lora"
+      ]
+    },
+    "nist_wifi_bt": {
+      "real_or_simulated": "real",
+      "licence": "NIST open licence (https://www.nist.gov/open/license)",
+      "open_licence": true,
+      "classes": [
+        "bluetooth",
+        "wifi"
+      ]
+    },
+    "rtl_433": {
+      "real_or_simulated": "real",
+      "licence": "none stated (used by decision of Odon, Nov 12 2026; not cleared for redistribution)",
+      "open_licence": false,
+      "classes": [
+        "other_ism"
+      ],
+      "issue": "https://github.com/merbanan/rtl_433_tests/issues/279"
+    },
+    "tampere": {
+      "real_or_simulated": "real",
+      "licence": "CC BY 4.0",
+      "open_licence": true,
+      "classes": [
+        "bluetooth",
+        "drone_link",
+        "wifi"
+      ]
+    },
+    "triangular_l1": {
+      "real_or_simulated": "real",
+      "licence": "CC BY 4.0",
+      "open_licence": true,
+      "classes": [
+        "gnss_jammer"
+      ]
     }
   }
 }
