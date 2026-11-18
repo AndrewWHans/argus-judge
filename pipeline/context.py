@@ -56,6 +56,8 @@ def _jamming_signal(jamming):
         "reason": reason,
         "check_next": JAMMING_NEXT,
         "protected": False,
+        "frequency_hz": None,
+        "band": f"{band['min_hz'] / 1e6:g}-{band['max_hz'] / 1e6:g} MHz" if band.get("min_hz") and band.get("max_hz") else None,
     }
 
 
@@ -81,6 +83,9 @@ def _signal_entry(row):
         "reason": lookup["reason"],
         "check_next": lookup["check_next"],
         "protected": lookup["protected"],
+        # Where it was heard and the band it matched, for the Data page (absent in older results).
+        "frequency_hz": lookup.get("frequency_hz"),
+        "band": lookup.get("band"),
     }
     # Only rows the classifier labelled get this; every other row stays exactly as before.
     info = classifier_info(row)

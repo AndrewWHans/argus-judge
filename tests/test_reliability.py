@@ -180,7 +180,9 @@ def rows(extra=None):
 def test_site_report_is_unchanged_without_signal_class():
     report = build_site_report(rows())
     assert all("classifier" not in item for item in report["signals"] + report["flagged"])
-    assert set(report["signals"][0]) == {"id", "group", "title", "kind", "reason", "check_next", "protected"}
+    assert set(report["signals"][0]) == {
+        "id", "group", "title", "kind", "reason", "check_next", "protected", "frequency_hz", "band"
+    }
     assert "Signal classifier" not in build_context({"knowledge": "k", "data": "d"}, {}, rows(), 2)
 
 

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from pipeline import analysis, checkpoint, reliability
 from pipeline.context import build_context, build_summary
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
-from pipeline.lookup import check_all, load_site, provenance
+from pipeline.lookup import bands_to_watch, check_all, load_bands, load_site, provenance
 
 app = FastAPI(title="Laya pipeline")
 
@@ -263,6 +263,15 @@ def model_health():
     if found is None:
         return _error(404, "No model reliability data. Run python scripts/build_reliability.py.")
     return found
+
+
+@app.get("/bands")
+def bands():
+    """The bands to keep an eye on at this site, most urgent first (pipeline/lookup.py bands_to_watch).
+
+    From the band table and the site profile only; nothing here runs a model."""
+    site = load_site()
+    return {"site": site.get("name", "this site"), "bands": bands_to_watch(load_bands(), site)}
 
 
 @app.post("/scan")

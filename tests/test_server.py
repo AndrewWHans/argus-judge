@@ -461,3 +461,12 @@ def test_demo_scan_marks_its_classes_as_placeholders(scene_client):
     assert by_id["0"]["classifier"]["signal_class"] == "wifi"
     assert by_id["6"]["classifier"]["signal_class"] == "gnss_jammer"
     assert "sample class for the demo" in scene_client.get("/context").json()["context"]
+
+
+def test_bands_lists_what_to_watch_at_this_site(client):
+    res = client.get("/bands")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["site"] == lookup.load_site()["name"]
+    assert data["bands"][0]["priority"] in ("restricted", "any_signal")
+    assert {"id", "name", "low_hz", "high_hz", "priority", "why"} <= set(data["bands"][0])

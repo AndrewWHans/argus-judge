@@ -226,3 +226,41 @@ def test_converted_scenes_match_andrews_files():
         assert [json.loads(line) for line in saved] == rows
         assessment = scenarios.SCENES / f"{name}-assessment.json"
         assert (json.loads(assessment.read_text(encoding="utf-8")) if assessment.exists() else None) == jamming
+
+
+def test_check_says_where_the_signal_was_heard_and_its_band():
+    wifi = triage(signal(2437, 20000, "OFDM", hopping=False))
+    assert wifi["frequency_hz"] == 2437e6
+    assert wifi["band"] == "Wi-Fi 2.4 GHz"
+    lost = triage(signal(50, 10))
+    assert lost["frequency_hz"] == 50e6
+    assert lost["band"] is None
+
+
+def test_report_signals_carry_frequency_and_band_for_the_data_page():
+    report = _report([signal(98.7, 200, "FM")])
+    assert report["signals"][0]["frequency_hz"] == 98.7e6
+    assert report["signals"][0]["band"] == "FM radio broadcast"
+
+
+def test_bands_to_watch_puts_the_most_urgent_first():
+    site = {**SITE, "restricted": [{"name": "Test range", "low_mhz": 400, "high_mhz": 410, "why": "Range in use."}]}
+    watch = lookup.bands_to_watch(BANDS, site)
+    priorities = [entry["priority"] for entry in watch]
+    assert priorities == sorted(priorities, key=lookup.WATCH_PRIORITY.index)
+    assert watch[0] == {
+        "id": "Test range",
+        "name": "Test range",
+        "low_hz": 400e6,
+        "high_hz": 410e6,
+        "priority": "restricted",
+        "why": "Range in use.",
+    }
+    by_id = {entry["id"]: entry for entry in watch}
+    assert by_id["gnss_l1"]["priority"] == "any_signal"
+    assert by_id["drone_video_58"]["priority"] == "drone"
+    assert by_id["adsb_1090"]["priority"] == "safety"
+    assert all(entry["why"] for entry in watch)
+    # Ordinary bands are left out, and so are safety bands this site does not normally hear.
+    assert "wifi_24" not in by_id
+    assert "weather_radar_c" not in by_id
