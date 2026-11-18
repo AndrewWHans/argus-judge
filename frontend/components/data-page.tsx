@@ -4,6 +4,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { Barlow_Semi_Condensed, IBM_Plex_Sans } from "next/font/google";
 import { useEffect, useState, type FC, type ReactNode } from "react";
 
+import { BackendView } from "@/components/backend-view";
 import { verdictText } from "@/components/site-report";
 import { useAnalysis, type SiteReport } from "@/hooks/use-analysis";
 import { useView } from "@/hooks/use-view";
@@ -197,7 +198,7 @@ const AirView: FC<{ report: SiteReport }> = ({ report }) => {
   );
 };
 
-/** The Data page: Air View on top, and a reserved spot for Backend View (next step). */
+/** The Data page: Air View on top, Backend View (closed until opened) below. */
 export const DataPage: FC = () => {
   const { t } = useT();
   const report = useAnalysis((state) => state.summary?.site_report ?? null);
@@ -224,11 +225,8 @@ export const DataPage: FC = () => {
           </Panel>
         )}
 
-        {/* Backend View goes here in the next step. */}
         <h2 className={styles.sectionTitle}>{t("data.backend")}</h2>
-        <section className={cx(styles.panel, styles.placeholder)} aria-label={t("data.backend")}>
-          <p className={styles.empty}>{t("data.backendSoon")}</p>
-        </section>
+        <BackendView />
       </div>
     </div>
   );
