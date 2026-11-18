@@ -421,6 +421,11 @@ def test_model_health_returns_the_class_table_and_radios(client):
     data = res.json()
     assert data["reliability"]["classes"]["wifi"]["tier"] == "well_tested"
     assert {radio["id"] for radio in data["radios"]["radios"]} == {"hackrf_one", "rtl_sdr", "usrp_b205mini"}
+    assert data["reliability"]["headline"]["window_accuracy"] == 0.9144
+    assert data["reliability"]["classes"]["lora"]["most_confused_with"]["class"] == "other_ism"
+    assert data["reliability"]["datasets"]["rtl_433"]["open_licence"] is False
+    assert data["known_issues"]["source"].startswith("Gabriel's wave 5 data audit")
+    assert len(data["known_issues"]["issues"]) == 6
 
 
 def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):

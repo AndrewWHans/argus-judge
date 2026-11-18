@@ -257,12 +257,13 @@ def scene(name: str = "campus"):
 
 @app.get("/model-health")
 def model_health():
-    """How reliable each classifier class is, and which radios suit it (data/context/, from
-    scripts/build_reliability.py). Read-only; nothing here runs a model."""
+    """How reliable each classifier class is, which radios suit it (data/context/, from
+    scripts/build_reliability.py), and the known issues (data/context/known_issues.json).
+    Read-only; nothing here runs a model."""
     found = reliability.load()
     if found is None:
         return _error(404, "No model reliability data. Run python scripts/build_reliability.py.")
-    return found
+    return {**found, "known_issues": reliability.load_known_issues()}
 
 
 @app.get("/bands")

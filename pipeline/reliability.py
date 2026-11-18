@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RELIABILITY_FILE = ROOT / "data" / "context" / "model_reliability.json"
 RADIOS_FILE = ROOT / "data" / "context" / "radios.json"
+KNOWN_ISSUES_FILE = ROOT / "data" / "context" / "known_issues.json"
 
 WELL_TESTED = "well_tested"
 LIMITED = "limited"
@@ -95,6 +96,15 @@ def _load(reliability_file=RELIABILITY_FILE, radios_file=RADIOS_FILE):
 def load():
     """Both files, or None if either is missing or broken (the report then simply leaves this out)."""
     return _load()
+
+
+def load_known_issues(path=KNOWN_ISSUES_FILE):
+    """Known problems with the classifier's data and how they are being fixed (hand-written,
+    from the data audit), or None if the file is missing or broken."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def radio_for_rate(rate_hz, radios):
