@@ -5,8 +5,7 @@ import { CircleHelpIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 
 import type { SiteGroup, SiteReport as SiteReportData } from "@/hooks/use-analysis";
 import { LocationLine } from "@/components/location-line";
-import { classesIn, HowSureChip, ModelHealthButton } from "@/components/model-health";
-import { translateClass, translateKind, translateTitle, useT, type MessageKey } from "@/lib/i18n";
+import { translateKind, translateTitle, useT, type MessageKey } from "@/lib/i18n";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import { cn } from "@/lib/utils";
 
@@ -140,13 +139,9 @@ export const SiteReport: FC<{
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {report.kinds.map((entry) => {
             const open = openKind === entry.kind;
-            // Classifier classes among this tile's signals, least reliable first (none in most demo data).
-            const classified = classesIn(
-              report.signals.filter((item) => item.kind === entry.kind).map((item) => item.classifier),
-            );
             return (
-              <div key={entry.kind} className="flex flex-col gap-1">
               <button
+                key={entry.kind}
                 type="button"
                 aria-pressed={open}
                 aria-controls="site-report-details"
@@ -168,8 +163,6 @@ export const SiteReport: FC<{
                 </span>
                 <span className="text-muted-foreground tabular-nums">{entry.count}</span>
               </button>
-              <HowSureChip infos={classified} />
-              </div>
             );
           })}
         </div>
@@ -192,11 +185,6 @@ export const SiteReport: FC<{
                       <span className="font-medium">{translateTitle(item.title, language)}</span>
                       <span className={cn("text-xs", GROUP_STYLE[item.group].text)}>{label(item.group)}</span>
                       {item.protected && <span className="text-xs text-sky-300">{t("report.safety")}</span>}
-                      {item.classifier && item.classifier.signal_class !== "unknown" && (
-                        <span className="text-muted-foreground text-xs">
-                          · {translateClass(item.classifier.signal_class, item.classifier.name, language)}
-                        </span>
-                      )}
                       <span className="text-muted-foreground ms-auto text-xs">{t("report.signal", { id: item.id })}</span>
                     </p>
                     <p lang="en" className="text-muted-foreground mt-1 text-xs leading-relaxed">
@@ -223,7 +211,6 @@ export const SiteReport: FC<{
         </div>
       </div>
 
-      <ModelHealthButton />
       {actions}
     </section>
   );
