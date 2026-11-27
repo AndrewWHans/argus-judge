@@ -8,3 +8,9 @@ models/
 models.zip
 .DS_Store
 __MACOSX/
+data/radiohound/
+data/radiohound-dryrun/
+data/radiohound*.log
+data/radiohound-ambient/
+data/radiohound-room/
+data/radiohound-*.tar.gz
