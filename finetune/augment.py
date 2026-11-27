@@ -95,18 +95,18 @@ def rate_jitter(iq, band, rng, low=0.7, high=1.4):
 ALL = ("shift", "noise", "gain", "iq", "ambient", "rate")
 
 
-def augment(iq, band, rng, use, *, snr_db=None, noise_power=None, ambient=None):
-    """Apply the augmentations named in `use`, each with probability 0.7, in a fixed order."""
-    if "rate" in use and rng.random() < 0.7:
+def augment(iq, band, rng, use, *, snr_db=None, noise_power=None, ambient=None, p=0.7):
+    """Apply the augmentations named in `use`, each with probability p, in a fixed order."""
+    if "rate" in use and rng.random() < p:
         iq, band = rate_jitter(iq, band, rng)
-    if "shift" in use and rng.random() < 0.7:
+    if "shift" in use and rng.random() < p:
         iq, band = frequency_shift(iq, band, rng)
-    if "noise" in use and noise_power is not None and rng.random() < 0.7:
+    if "noise" in use and noise_power is not None and rng.random() < p:
         iq, band = add_noise(iq, band, rng, snr_db, noise_power)
-    if "ambient" in use and ambient is not None and noise_power is not None and rng.random() < 0.7:
+    if "ambient" in use and ambient is not None and noise_power is not None and rng.random() < p:
         iq, band = mix_ambient(iq, band, rng, ambient, noise_power)
-    if "iq" in use and rng.random() < 0.7:
+    if "iq" in use and rng.random() < p:
         iq, band = iq_imbalance(iq, band, rng)
-    if "gain" in use and rng.random() < 0.7:
+    if "gain" in use and rng.random() < p:
         iq, band = requantize(iq, band, rng)
     return iq, band

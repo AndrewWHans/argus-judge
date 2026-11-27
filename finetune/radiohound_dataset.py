@@ -23,6 +23,7 @@ import argparse
 import collections
 import functools
 import json
+import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -155,7 +156,7 @@ def load(view: str) -> tuple[list[dict], np.ndarray]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--views", default="clean,stress,all," + ",".join(f"no_{a}" for a in augment.ALL))
-    parser.add_argument("--workers", type=int, default=20)
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
     recordings = [r for r in radiohound.all_recordings() if r.dropped is None]
     for view in args.views.split(","):
