@@ -232,21 +232,36 @@ def _psd(segments: list[np.ndarray]) -> np.ndarray:
     windowed over its own length and zero-padded. Scaled so the bins sum to the
     mean sample power, whatever the window.
     """
-    frames = []
+    full, short = [], []
     for segment in segments:
         if len(segment) >= FFT_SIZE:
-            for offset in range(0, len(segment) - FFT_SIZE + 1, HOP):
-                frames.append(segment[offset : offset + FFT_SIZE])
+            starts = np.arange(0, len(segment) - FFT_SIZE + 1, HOP)
+            full.append(segment[starts[:, None] + np.arange(FFT_SIZE)])
         elif len(segment) > 0:
-            frames.append(segment)
-    if not frames:
+            short.append(segment)
+    count = sum(len(f) for f in full) + len(short)
+    if count == 0:
         return np.zeros(FFT_SIZE)
     psd = np.zeros(FFT_SIZE)
-    for frame in frames:
-        window = np.hanning(len(frame) + 2)[1:-1]
+    if full:
+        window = _hann(FFT_SIZE)
+        spectra = np.fft.fft(np.concatenate(full) * window, FFT_SIZE, axis=1)
+        psd += (np.abs(spectra) ** 2).sum(axis=0) / (FFT_SIZE * np.sum(window**2))
+    for frame in short:
+        window = _hann(len(frame))
         spectrum = np.fft.fft(frame * window, FFT_SIZE)
         psd += np.abs(spectrum) ** 2 / (FFT_SIZE * np.sum(window**2))
-    return np.fft.fftshift(psd / len(frames))
+    return np.fft.fftshift(psd / count)
+
+
+_HANN: dict[int, np.ndarray] = {}
+
+
+def _hann(length: int) -> np.ndarray:
+    """Hann window without its zero end points, cached by length."""
+    if length not in _HANN:
+        _HANN[length] = np.hanning(length + 2)[1:-1]
+    return _HANN[length]
 
 
 def _smooth_bins(spectrum: np.ndarray) -> np.ndarray:
