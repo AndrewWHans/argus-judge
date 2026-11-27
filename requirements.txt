@@ -2,3 +2,5 @@ laya
 numpy
 fastapi
 uvicorn
+lightgbm
+scikit-learn
