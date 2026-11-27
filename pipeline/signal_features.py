@@ -135,7 +135,7 @@ def spectral_signals(iq: np.ndarray, sample_rate_hz: float, center_frequency_hz:
         if at_dc(burst, sample_rate_hz, center_frequency_hz):
             continue
         snr = 10 * np.log10(psd[low:high].mean() / noise)
-        burst.update(snr_db=float(snr), mean_snr_db=float(snr), spectral=True)
+        burst.update(snr_db=float(snr), mean_snr_db=float(snr), spectral=True, whole=False)
         found.append(burst)
     return found
 
@@ -155,6 +155,7 @@ def whole_burst(samples: int, sample_rate_hz: float, center_frequency_hz: float)
         "snr_db": 0.0,
         "start_s": 0.0,
         "end_s": samples / sample_rate_hz,
+        "whole": True,  # nothing was detected: the whole capture stands in
     }
 
 
