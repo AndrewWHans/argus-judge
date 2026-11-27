@@ -129,6 +129,7 @@ def _measure(iq, envelope, pulses, noise_psd, noise_power, sample_rate_hz, cente
         "start_s": float(start / sample_rate_hz),
         "end_s": float(end / sample_rate_hz),
         "pulses": len(pulses),
+        "spans": [(int(a), int(b)) for a, b in pulses],
         "peak_snr_db": float(10 * np.log10(envelope[start:end].max() / max(noise_power, 1e-30))),
         "mean_snr_db": float(10 * np.log10(np.mean(np.concatenate([envelope[a:b] for a, b in pulses])) / max(noise_power, 1e-30))),
     }
