@@ -269,16 +269,22 @@ def main() -> None:
     p_raw, p_cal = softmax(logits), softmax(logits / temperature)
     pc_raw, pc_cal = coarse_of(p_raw), coarse_of(p_cal)
     conf, correct = pc_cal.max(1), pc_cal.argmax(1) == coarse
-    threshold = pick_threshold(conf, correct)
+    # Thresholds come from the stress windows only: clean windows are most of the pool and
+    # nearly all correct, so on the pool any threshold reaches the target and "unknown" never shows.
+    stressed = np.arange(len(coarse)) >= dev["clean"].sum()
+    threshold = pick_threshold(conf[stressed], correct[stressed])
     fine_conf, fine_correct = p_cal.max(1), p_cal.argmax(1) == fine
-    modulation_threshold = pick_threshold(fine_conf, fine_correct)
+    modulation_threshold = pick_threshold(fine_conf[stressed], fine_correct[stressed])
     report.append("## Calibration (development, out-of-fold, clean and stress pooled)\n")
     report.append(f"Temperature: **{temperature:.2f}**. Expected calibration error of the demo-class confidence: "
                   f"{pct(ece(pc_raw.max(1), pc_raw.argmax(1) == coarse))} before, {pct(ece(conf, correct))} after.\n")
     report.append(reliability(conf, correct))
-    report.append(f"\nUnknown threshold: **{threshold:.2f}** (lowest with at least {TARGET_ACCURACY:.0%} accuracy when answered). "
-                  f"Modulation threshold: **{modulation_threshold:.2f}**.\n")
+    report.append(f"\nUnknown threshold: **{threshold:.2f}** (lowest with at least {TARGET_ACCURACY:.0%} accuracy when answered "
+                  f"on the stress windows). Modulation threshold: **{modulation_threshold:.2f}**.\n")
+    report.append("Clean and stress pooled:\n")
     report.append(coverage_table(conf, correct))
+    report.append("\nStress only:\n")
+    report.append(coverage_table(conf[stressed], correct[stressed]))
 
     # 3. The development model on the test groups.
     train = clean if best == "clean" else Data(best)
