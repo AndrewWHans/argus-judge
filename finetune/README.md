@@ -99,7 +99,7 @@ python -m finetune.evaluate --checkpoint models/laya-rf-modes --test finetune/ou
 python -m pipeline
 ```
 
-The pipeline and the dashboard load `models/laya-rf-modes` by default, and stop with an error when it is missing. To use it on another machine, copy the whole checkpoint folder (about 800 MB) to the same place, or put it elsewhere and point `LAYA_CHECKPOINT` at it. `models/` is not committed.
+The pipeline and the dashboard load `models/laya-rf-modes` by default, and stop with an error when it is missing. To use it on another machine, copy the whole checkpoint folder (about 800 MB) to the same place, or put it elsewhere and point `LAYA_CHECKPOINT` at it. `models/` is not committed, except the small `models/signal-classifier/`.
 
 ## If something goes wrong
 
@@ -174,7 +174,7 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m finetune.ra
 python -W ignore -m finetune.train_classifier      # ~2 min
 ```
 
-The last step writes `models/signal-classifier/` (`model.txt` and `meta.json`, 6 MB, not committed) and the full report, `finetune/out/classifier_report.md`. `meta.json` stores the feature list, and the loader refuses a model trained on other features.
+The last step writes `models/signal-classifier/` (`model.txt` and `meta.json`, 6 MB). The model is committed so the demo laptop gets it with `git pull`: commit it again after a retrain and the full report, `finetune/out/classifier_report.md`. `meta.json` stores the feature list, and the loader refuses a model trained on other features.
 
 How it is tested:
 - Every split is by **group** (a plan row, meaning its RF-off and RF-on recordings together), because recordings of one row are near-duplicates.
