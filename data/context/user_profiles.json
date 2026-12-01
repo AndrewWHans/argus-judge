@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "verified": "2026-12-01",
+  "profiles": {
+    "military_site_survey": {
+      "label": "Military site survey",
+      "who": "Teams surveying a base, forward site or critical infrastructure before or during operations.",
+      "setup_fields": [
+        {
+          "id": "site_type",
+          "label": "Site type",
+          "options": [
+            "Base perimeter",
+            "Forward operating site",
+            "Critical infrastructure (power, water, comms)",
+            "Training area"
+          ]
+        },
+        {
+          "id": "region",
+          "label": "Region",
+          "options": [
+            "United States",
+            "Europe",
+            "Middle East",
+            "Indo-Pacific",
+            "Africa",
+            "Other"
+          ]
+        },
+        {
+          "id": "unit_spectrum_manager_phone",
+          "label": "Unit spectrum manager / S6 phone",
+          "type": "phone"
+        },
+        {
+          "id": "team_leader_phone",
+          "label": "Team leader phone",
+          "type": "phone"
+        }
+      ],
+      "contacts_in_order": [
+        "team_leader",
+        "unit_spectrum_manager"
+      ],
+      "tone": "Short, direct, military. Use 24-hour UTC time.",
+      "priorities": [
+        "possible_jamming",
+        "unexpected_drone_link",
+        "gnss_band_signal",
+        "protected_band_activity"
+      ]
+    },
+    "commercial_ship": {
+      "label": "Commercial ship",
+      "who": "Bridge teams and security officers on merchant ships, in port or underway.",
+      "setup_fields": [
+        {
+          "id": "ship_name",
+          "label": "Ship name",
+          "type": "text"
+        },
+        {
+          "id": "mode",
+          "label": "Where are you?",
+          "options": [
+            "In port",
+            "Coastal",
+            "Open sea"
+          ]
+        },
+        {
+          "id": "region",
+          "label": "Sea area",
+          "options": [
+            "US waters",
+            "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf",
+            "Mediterranean",
+            "Black Sea",
+            "Baltic",
+            "Other"
+          ]
+        },
+        {
+          "id": "flag",
+          "label": "Flag state",
+          "type": "text"
+        },
+        {
+          "id": "company_cso_phone",
+          "label": "Company Security Officer phone",
+          "type": "phone"
+        }
+      ],
+      "contacts_in_order": [
+        "ship_master",
+        "company_cso"
+      ],
+      "region_contacts": {
+        "US waters": [
+          "navcen"
+        ],
+        "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf": [
+          "ukmto",
+          "nato_shipping"
+        ],
+        "Mediterranean": [
+          "nato_shipping"
+        ],
+        "Black Sea": [
+          "nato_shipping"
+        ],
+        "Baltic": [
+          "nato_shipping"
+        ],
+        "Other": [
+          "nato_shipping",
+          "navcen"
+        ]
+      },
+      "us_flag_also": [
+        "navcen"
+      ],
+      "extra_expected_bands": [
+        "marine_vhf",
+        "ais",
+        "inmarsat_down",
+        "inmarsat_up",
+        "iridium",
+        "marine_radar_s"
+      ],
+      "tone": "Plain seamanlike English. Use UTC time and lat/long.",
+      "priorities": [
+        "gnss_band_signal",
+        "possible_jamming",
+        "distress_beacon",
+        "ais_band_anomaly"
+      ]
+    }
+  },
+  "contacts": {
+    "navcen": {
+      "name": "US Coast Guard Navigation Center (NAVCEN)",
+      "phone": "+1 703-313-5900",
+      "hours": "24/7",
+      "web": "https://www.navcen.uscg.gov/report-a-problem",
+      "for": "GPS problems and ghost or fake AIS targets, especially in or near US waters. NAVCEN passes GPS interference reports to the NATO Shipping Centre.",
+      "source": "https://www.maritime.dot.gov/msci/2023-005-various-gps-interference-ais-spoofing",
+      "verified": "2026-12-01"
+    },
+    "ukmto": {
+      "name": "UK Maritime Trade Operations (UKMTO)",
+      "phone": "+44 2392 222060",
+      "phone_alt": [
+        "+44 7779 966976",
+        "+44 7585 795608"
+      ],
+      "hours": "24/7",
+      "email": "watchkeepers@ukmto.org",
+      "web": "https://www.ukmto.org/reporting-formats/incident-report",
+      "for": "Incidents and electronic interference in the Red Sea, Gulf of Aden, Arabian Sea, Gulf of Oman, Strait of Hormuz and Persian Gulf (UKMTO Voluntary Reporting Area).",
+      "note": "UKMTO has used temporary emergency numbers when its main line was down. Check ukmto.org before the voyage.",
+      "source": "https://ukmto.org/",
+      "verified": "2026-12-01"
+    },
+    "nato_shipping": {
+      "name": "NATO Shipping Centre (NSC)",
+      "phone": "+44 1923 956574",
+      "hours": "24/7 duty officer",
+      "email": "info@shipping.nato.int",
+      "web": "https://shipping.nato.int/nsc/page10303037.aspx",
+      "for": "Electronic interference and suspicious activity, especially in the Mediterranean, Black Sea and Baltic. Accepts reports from anywhere.",
+      "source": "https://shipping.nato.int/nsc/page10303037.aspx",
+      "verified": "2026-12-01"
+    },
+    "ship_master": {
+      "name": "Officer of the watch / Master",
+      "phone": null,
+      "for": "Always first on board.",
+      "configurable": false
+    },
+    "company_cso": {
+      "name": "Company Security Officer (CSO)",
+      "phone": null,
+      "configurable": true,
+      "for": "Company reporting after the bridge is informed."
+    },
+    "unit_spectrum_manager": {
+      "name": "Unit spectrum manager / S6",
+      "phone": null,
+      "configurable": true,
+      "for": "First call for interference on a military site survey. Interference is resolved at the lowest level first and reported up the chain of command under the Joint Spectrum Interference Resolution (JSIR) program (CJCSM 3320.02E).",
+      "source": "https://www.jcs.mil/Portals/36/Documents/Library/Manuals/CJCSM%203320.02E.pdf",
+      "verified": "2026-12-01"
+    },
+    "team_leader": {
+      "name": "Survey team leader / commander",
+      "phone": null,
+      "configurable": true,
+      "for": "Always first on a military survey."
+    }
+  }
+}
