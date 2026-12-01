@@ -9,6 +9,8 @@ export type SetupField = {
   /** A fixed list to pick from; otherwise a free answer of `type`. */
   options?: string[];
   type?: "text" | "phone";
+  /** One line saying what the answer changes. */
+  hint?: string;
 };
 
 /** One role on the sign-in page (GET /profiles). */

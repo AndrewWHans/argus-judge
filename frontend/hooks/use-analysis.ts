@@ -2,8 +2,9 @@
 
 import { create } from "zustand";
 
-import { currentProfile } from "@/hooks/use-profile";
+import { currentProfile, siteAnswers } from "@/hooks/use-profile";
 import type { LayaRole } from "@/lib/laya-files";
+import { PIPELINE_TARGET_MS } from "@/lib/pipeline-trace";
 
 export type SiteGroup = "needs_review" | "unknown" | "expected";
 
@@ -71,6 +72,8 @@ export type AnalysisSummary = {
   } | null;
   /** The role the site check used (user_profiles.json id); null for a run without one. */
   profile?: string | null;
+  /** The sign-in answers that picked the site and frequency list (site type, region). */
+  setup?: Record<string, string>;
 };
 
 export type AnalysisError = { message: string; field: LayaRole | null };
@@ -81,7 +84,7 @@ type AnalysisState = {
   /** The classification the chat currently answers from, if any. */
   summary: AnalysisSummary | null;
   error: AnalysisError | null;
-  /** The Scan button's sweep is on screen: from the click until the result, and at least SCAN_MIN_MS. */
+  /** The Scan page's pipeline view is on screen: from the click until the result, and at least SCAN_MIN_MS. */
   scanning: boolean;
   /**
    * Show the result instead of the Scan page. Starts false on every page load, even when the
@@ -105,10 +108,11 @@ type AnalysisState = {
 };
 
 export const ANALYSIS_POLL_MS = 2000;
-/** One left-to-right pass of the scan animation (components/scan-hero.tsx). */
-export const SCAN_SWEEP_MS = 3200;
-/** The sweep stays on screen at least this long, so a fast result never makes it flash by. */
-export const SCAN_MIN_MS = SCAN_SWEEP_MS + 400;
+/**
+ * The pipeline view (components/pipeline-view.tsx) stays on screen at least this long: about
+ * one pass of every signal through every stage, so a fast result never cuts it short.
+ */
+export const SCAN_MIN_MS = PIPELINE_TARGET_MS + 400;
 
 async function pullAnalysis(set: (partial: Partial<AnalysisState>) => void): Promise<boolean> {
   const res = await fetch("/api/pipeline/context").catch(() => null);
@@ -133,7 +137,7 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
         method: "POST",
         headers: { "content-type": "application/json" },
         // The signed-in role changes what the site check expects (a ship hears marine bands).
-        body: JSON.stringify({ ...(await makeBody()), profile: currentProfile()?.id ?? null }),
+        body: JSON.stringify({ ...(await makeBody()), profile: currentProfile()?.id ?? null, setup: siteAnswers() }),
       });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.summary) {

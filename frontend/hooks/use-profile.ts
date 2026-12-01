@@ -74,6 +74,16 @@ export const useProfile = create<ProfileState>((set, get) => ({
   },
 }));
 
+/** The answers that pick the site and frequency list (SITE_FIELDS in pipeline/lookup.py). */
+export const SITE_FIELDS = ["site_type", "region"] as const;
+
+/** Only the site answers, filled in: what a scan sends. Phone numbers stay out of it. */
+export function siteAnswers(fields: ProfileFields | undefined = currentProfile()?.fields): ProfileFields {
+  return Object.fromEntries(
+    SITE_FIELDS.flatMap((key) => (fields?.[key]?.trim() ? [[key, fields[key].trim()]] : [])),
+  );
+}
+
 /** The signed-in role's id and answers, for requests to the Laya service. */
 export function currentProfile(): { id: string; fields: ProfileFields } | null {
   const { active, fields } = useProfile.getState();

@@ -6,7 +6,7 @@ import { AnchorIcon, ArrowLeftIcon, LoaderIcon, ShieldIcon } from "lucide-react"
 import { LanguageMenu } from "@/components/language-menu";
 import { Button } from "@/components/ui/button";
 import { useAnalysis } from "@/hooks/use-analysis";
-import { useProfile } from "@/hooks/use-profile";
+import { siteAnswers, useProfile } from "@/hooks/use-profile";
 import { useT } from "@/lib/i18n";
 import type { Profile, ProfileFields, SetupField } from "@/lib/review";
 import { cn } from "@/lib/utils";
@@ -26,13 +26,14 @@ const Field: FC<{ field: SetupField; value: string; onChange: (value: string) =>
 }) => {
   const { t } = useT();
   const id = useId();
+  const hintId = `${id}-hint`;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium" lang="en">
         {field.label}
       </label>
       {field.options ? (
-        <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
+        <select id={id} aria-describedby={field.hint ? hintId : undefined} value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
           <option value="">{t("signin.choose")}</option>
           {field.options.map((option) => (
             <option key={option} value={option} lang="en">
@@ -43,6 +44,7 @@ const Field: FC<{ field: SetupField; value: string; onChange: (value: string) =>
       ) : (
         <input
           id={id}
+          aria-describedby={field.hint ? hintId : undefined}
           type={field.type === "phone" ? "tel" : "text"}
           inputMode={field.type === "phone" ? "tel" : undefined}
           autoComplete="off"
@@ -50,6 +52,11 @@ const Field: FC<{ field: SetupField; value: string; onChange: (value: string) =>
           onChange={(event) => onChange(event.target.value)}
           className={inputClass}
         />
+      )}
+      {field.hint && (
+        <p id={hintId} className="text-muted-foreground text-xs leading-snug" lang="en">
+          {field.hint}
+        </p>
       )}
     </div>
   );
@@ -64,9 +71,13 @@ const Setup: FC<{ profile: Profile; onBack: () => void }> = ({ profile, onBack }
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // A result checked for another role expects other bands: start from the Scan page.
+    // A result checked for another role or site expects other bands: start from the Scan page.
     const summary = useAnalysis.getState().summary;
-    if (summary?.profile && summary.profile !== profile.id) void useAnalysis.getState().clear();
+    const site = JSON.stringify(siteAnswers(answers));
+    const changed =
+      (summary?.profile && summary.profile !== profile.id) ||
+      (summary?.setup !== undefined && JSON.stringify(summary.setup) !== site);
+    if (changed) void useAnalysis.getState().clear();
     choose(profile.id, answers);
   };
 

@@ -253,7 +253,7 @@ const CardPart: FC<{ field: CardField; card: Card }> = ({ field, card }) => {
 
 /** What to do about one flagged signal: steps, contacts and a report to copy. */
 export const ReviewCard: FC<{ signalId: string; id?: string }> = ({ signalId, id }) => {
-  const { t, language } = useT();
+  const { t } = useT();
   const state = useReviewCard(signalId);
 
   if (state.status === "loading") {
@@ -271,7 +271,12 @@ export const ReviewCard: FC<{ signalId: string; id?: string }> = ({ signalId, id
       </p>
     );
   }
-  const { card } = state;
+  return <ReviewCardView card={state.card} id={id} />;
+};
+
+/** A review card already in hand (the scan page's pipeline view gets it with the scene). */
+export const ReviewCardView: FC<{ card: Card; id?: string }> = ({ card, id }) => {
+  const { t, language } = useT();
   return (
     <article
       id={id}
