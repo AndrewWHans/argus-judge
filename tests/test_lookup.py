@@ -226,3 +226,56 @@ def test_converted_scenes_match_andrews_files():
         assert [json.loads(line) for line in saved] == rows
         assessment = scenarios.SCENES / f"{name}-assessment.json"
         assert (json.loads(assessment.read_text(encoding="utf-8")) if assessment.exists() else None) == jamming
+
+
+# --- User profiles ---------------------------------------------------------------------
+
+
+MARITIME = lookup.load_bands(lookup.PROFILE_BANDS["commercial_ship"])
+
+
+def test_the_maritime_table_is_consistent():
+    profiles = lookup.load_profiles()
+    ids = {band["id"] for band in MARITIME}
+    assert ids.isdisjoint({band["id"] for band in BANDS})
+    assert set(profiles["profiles"]["commercial_ship"]["extra_expected_bands"]) <= ids
+    for band in MARITIME:
+        assert band["low_hz"] < band["high_hz"] and band["width_min_hz"] <= band["width_max_hz"]
+        assert band["id"] in lookup.KIND_BY_BAND
+
+
+def test_no_profile_leaves_the_site_check_as_it_was():
+    bands, site = lookup.for_profile(None, BANDS, SITE)
+    assert bands == BANDS and site == SITE
+    bands, site = lookup.for_profile("military_site_survey", BANDS, SITE)
+    assert bands == BANDS and site["expected_bands"] == SITE["expected_bands"]
+
+
+def test_a_ship_loads_the_maritime_bands_and_expects_them():
+    bands, site = lookup.for_profile("commercial_ship", BANDS, SITE)
+    assert len(bands) == len(BANDS) + len(MARITIME)
+    extra = lookup.load_profiles()["profiles"]["commercial_ship"]["extra_expected_bands"]
+    assert site["expected_bands"] == SITE["expected_bands"] + extra
+    assert SITE["expected_bands"] == lookup.load_site(lookup.DEFAULT_SITE)["expected_bands"]  # not changed in place
+
+
+def test_marine_radio_is_expected_on_a_ship_and_not_on_land():
+    vhf = signal(156.8, 16, "FM", hopping=False)
+    assert lookup.check_all([vhf], BANDS, SITE)[0]["triage"] == "unknown"
+    on_ship = lookup.check_all([vhf], BANDS, SITE, profile="commercial_ship")[0]
+    assert on_ship["triage"] == "expected"
+    assert on_ship["kind"] == "Ships & boats"
+
+
+def test_a_distress_beacon_needs_a_closer_look_under_its_own_title():
+    result = lookup.check_all([signal(406.05, 3)], BANDS, SITE, profile="commercial_ship")[0]
+    assert (result["triage"], result["title"], result["kind"]) == (
+        "needs_review",
+        "Possible distress beacon",
+        "Distress beacons",
+    )
+
+
+def test_an_unknown_profile_is_refused():
+    with pytest.raises(KeyError):
+        lookup.for_profile("pirate", BANDS, SITE)

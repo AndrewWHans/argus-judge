@@ -10,10 +10,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import analysis, checkpoint
-from pipeline.context import build_context, build_summary
+from pipeline import analysis, checkpoint, review
+from pipeline.context import build_context, build_summary, is_jamming_flagged
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
-from pipeline.lookup import check_all, load_site, provenance
+from pipeline.lookup import check_all, for_profile, load_profiles, load_site, provenance
 
 app = FastAPI(title="Laya pipeline")
 
@@ -22,6 +22,8 @@ app = FastAPI(title="Laya pipeline")
 _lock = threading.Lock()
 _active = None
 _source = None
+# The measurements and site check behind the current result, by signal id, for review cards.
+_signals = {}
 
 
 class Upload(BaseModel):
@@ -32,10 +34,26 @@ class Upload(BaseModel):
 class ClassifyRequest(BaseModel):
     knowledge: Upload | list[Upload]
     data: Upload | list[Upload]
+    # Who is using Argus (data/context/user_profiles.json); changes what the site check expects.
+    profile: str | None = None
 
 
 class ScanRequest(BaseModel):
     scene: str = "campus"
+    profile: str | None = None
+
+
+class ReviewProfile(BaseModel):
+    id: str
+    # The answers given at sign-in (setup_fields): region, flag, phone numbers...
+    fields: dict[str, str] = {}
+
+
+class ReviewRequest(BaseModel):
+    signal_id: str
+    profile: ReviewProfile
+    # Let the local chat model reword the "detected" sentence and the report.
+    polish: bool = False
 
 
 # Built-in scenes for the Scan button: files shipped in data/, so a demo needs no uploads.
@@ -95,6 +113,8 @@ def _state():
 def _incomplete_request(request, exc):
     if request.url.path.rstrip("/").endswith("/reclassify"):
         return _error(400, "Say how many rows to classify, as a whole number.")
+    if request.url.path.rstrip("/").endswith("/review"):
+        return _error(400, "Say which signal to review and who is asking (profile id and setup fields).")
     return _error(400, "Both a knowledge file and a data file are required.")
 
 
@@ -111,10 +131,39 @@ def context():
 
 @app.delete("/context")
 def clear():
-    global _active, _source
+    global _active, _source, _signals
     _active = None
     _source = None
+    _signals = {}
     return _state()
+
+
+def _profile_error(profile):
+    """None if `profile` is empty or known; otherwise a 400 naming the known ones."""
+    if not profile:
+        return None
+    try:
+        known = load_profiles()["profiles"]
+    except (OSError, ValueError, KeyError):
+        return _error(500, "The user profiles file could not be read.")
+    if profile not in known:
+        return _error(400, f"Unknown profile {profile!r}. Known profiles: {', '.join(known)}.", "profile")
+    return None
+
+
+@app.get("/profiles")
+def profiles():
+    """Who can use Argus (data/context/user_profiles.json): the sign-in page's cards and setup fields."""
+    try:
+        found = load_profiles()
+    except (OSError, ValueError) as exc:
+        return _error(500, f"The user profiles file could not be read: {exc}")
+    return {
+        "profiles": [
+            {"id": key, **{field: entry[field] for field in ("label", "who", "setup_fields") if field in entry}}
+            for key, entry in found["profiles"].items()
+        ]
+    }
 
 
 def _names(knowledge, data):
@@ -153,18 +202,33 @@ def _location():
     return location
 
 
-def _execute(questions, observations, names, total, offset, knowledge, data, jamming=None):
+def _signal_facts(observations, rows, jamming, profile):
+    """Facts for each flagged signal's review card, by id. Empty if the site files cannot be read."""
+    try:
+        bands, site = for_profile(profile)
+    except (OSError, ValueError, KeyError):
+        return {}
+    found = {}
+    for observation, row in zip(observations, rows):
+        if row.get("lookup"):
+            found[str(row["id"])] = review.signal_facts(observation, row["lookup"], bands, site)
+    if is_jamming_flagged(jamming):
+        found["jamming"] = review.jamming_facts(jamming, bands)
+    return found
+
+
+def _execute(questions, observations, names, total, offset, knowledge, data, jamming=None, profile=None):
     """Classify one slice and, only if that succeeds, make it the current result.
 
     `jamming` is a scene's jamming assessment, if it has one; it is kept with the source so
-    a later slice of the same scene is judged the same way.
+    a later slice of the same scene is judged the same way. `profile` is who is using Argus.
     """
-    global _active, _source
+    global _active, _source, _signals
     if not _lock.acquire(blocking=False):
         return _error(409, "Laya is already classifying. Wait for it to finish.")
     try:
         started = time.perf_counter()
-        rows = analysis.run(questions, observations)
+        rows = analysis.run(questions, observations, profile)
         seconds = time.perf_counter() - started
     except InputError as exc:
         return _error(400, str(exc), exc.field)
@@ -176,13 +240,15 @@ def _execute(questions, observations, names, total, offset, knowledge, data, jam
         _lock.release()
     summary = build_summary(names, questions, rows, total, seconds, offset, jamming)
     summary["provenance"] = _provenance()
+    summary["profile"] = profile
     _active = {
         "summary": summary,
         "context": build_context(names, questions, rows, total, offset, jamming),
         "offset": offset,
         "count": len(rows),
     }
-    _source = {"knowledge": knowledge, "data": data, "names": names, "jamming": jamming}
+    _source = {"knowledge": knowledge, "data": data, "names": names, "jamming": jamming, "profile": profile}
+    _signals = _signal_facts(observations, rows, jamming, profile)
     return {"summary": summary}
 
 
@@ -193,6 +259,8 @@ def classify(request: ClassifyRequest):
     data = _uploads(request.data)
     if not knowledge or not data:
         return _error(400, "Both a knowledge file and a data file are required.")
+    if error := _profile_error(request.profile):
+        return error
     knowledge_parts = [(item.name, item.text) for item in knowledge]
     data_parts = [(item.name, item.text) for item in data]
     try:
@@ -208,6 +276,7 @@ def classify(request: ClassifyRequest):
         0,
         knowledge_parts,
         data_parts,
+        profile=request.profile,
     )
 
 
@@ -219,7 +288,7 @@ def _scene(name):
 
 
 @app.get("/scene")
-def scene(name: str = "campus"):
+def scene(name: str = "campus", profile: str | None = None):
     """What the Scan button will play: title, badge and each signal, for the animation.
 
     Each signal carries its site-check result (kind, title, triage) so the sweep can color
@@ -228,6 +297,8 @@ def scene(name: str = "campus"):
     found, error = _scene(name)
     if error:
         return error
+    if error := _profile_error(profile):
+        return error
     try:
         observations, total = combine_observations(
             [(found["data"].name, found["data"].read_text(encoding="utf-8"))]
@@ -235,7 +306,7 @@ def scene(name: str = "campus"):
     except (OSError, InputError) as exc:
         return _error(500, f"The demo scene could not be read: {exc}")
     try:
-        lookups = check_all(observations)
+        lookups = check_all(observations, profile=profile)
     except (OSError, ValueError, KeyError):
         # A broken band table or site file should not stop the animation; dots stay uncolored.
         lookups = [None] * len(observations)
@@ -261,6 +332,8 @@ def scan(request: ScanRequest):
     found, error = _scene(request.scene)
     if error:
         return error
+    if error := _profile_error(request.profile):
+        return error
     try:
         knowledge_parts = [(found["knowledge"].name, found["knowledge"].read_text(encoding="utf-8"))]
         data_parts = [(found["data"].name, found["data"].read_text(encoding="utf-8"))]
@@ -280,6 +353,7 @@ def scan(request: ScanRequest):
         knowledge_parts,
         data_parts,
         jamming,
+        request.profile,
     )
     if isinstance(response, dict) and _active:
         badge = {"name": request.scene, "title": found["title"], "badge": found["badge"]}
@@ -323,4 +397,36 @@ def reclassify(request: ReclassifyRequest):
         _source["knowledge"],
         _source["data"],
         _source.get("jamming"),
+        _source.get("profile"),
     )
+
+
+@app.post("/review")
+def review_card(request: ReviewRequest):
+    """The review card for one flagged signal of the current result: what to do, who to call.
+
+    Built from data/context/review_playbook.json and the user's profile, with no chat model.
+    With `polish`, the local chat model may reword the "detected" sentence and the report;
+    if it is busy, slow or offline the card comes back as the playbook wrote it.
+    """
+    if _active is None:
+        return _error(400, "Scan first: there is no result to review.")
+    profile = request.profile.id
+    if error := _profile_error(profile):
+        return error
+    used = _active["summary"].get("profile")
+    if used and used != profile:
+        return _error(409, "This result was checked for another role. Scan again to review it as this one.", "profile")
+    facts = _signals.get(request.signal_id)
+    if facts is None:
+        return _error(404, f"Signal {request.signal_id!r} is not in the current result.")
+    try:
+        card = review.build_card(facts, profile, request.profile.fields, location=_location())
+    except (OSError, ValueError, KeyError) as exc:
+        return _error(500, f"The review playbook could not be read: {exc}")
+    if card is None:
+        return _error(404, f"Signal {request.signal_id!r} is expected here, so it has no review card.")
+    # The chat model and Laya share the GPU: no polish while Laya runs.
+    if request.polish and not _lock.locked():
+        card = review.polish(card, facts, profile)
+    return {"card": card}

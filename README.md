@@ -114,6 +114,10 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `GET /context` | The current result as the text the chat model answers from, and whether a run is in progress |
 | `DELETE /context` | Forgets the current result and the stored files |
 | `GET /health` | Answers `{"status": "ok"}` |
+| `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
+| `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
+
+`/classify` and `/scan` (and `GET /scene`) also take a `profile`: a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals.
 
 One result is kept at a time, in memory. A second run started while one is going is refused.
 
@@ -128,6 +132,7 @@ One result is kept at a time, in memory. A second run started while one is going
 | Laya service address | `PIPELINE_API_URL` in `frontend/.env.local` | `http://127.0.0.1:8000` |
 | Observations per run | `MAX_OBSERVATIONS` in `pipeline/inputs.py` | 100 |
 | Site profile for the site check | `ARGUS_SITE` environment variable (a site file) | `data/context/site.json` |
+| Longest wait for the chat model to reword a review card | `ARGUS_POLISH_TIMEOUT_S` environment variable, in seconds | 30 |
 
 The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. The model has to support tool calling, which the chat uses to classify another slice of rows. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
 

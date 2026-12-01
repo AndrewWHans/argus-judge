@@ -31,6 +31,10 @@ CONTEXT = ROOT / "data" / "context"
 BANDS_FILE = CONTEXT / "bands.csv"
 ISM_DEVICES_FILE = CONTEXT / "ism_devices.csv"
 DEFAULT_SITE = CONTEXT / "site.json"
+PROFILES_FILE = CONTEXT / "user_profiles.json"
+# Extra band tables a user profile brings in. A ship also hears marine radio, AIS,
+# distress beacons and ship satellite terminals, which a land site's table leaves out.
+PROFILE_BANDS = {"commercial_ship": CONTEXT / "bands_maritime.csv"}
 
 EXPECTED = "expected"
 UNKNOWN = "unknown"
@@ -82,6 +86,34 @@ def load_bands(path=BANDS_FILE, ism_devices=ISM_DEVICES_FILE):
     if not bands:
         raise ValueError(f"{path} has no bands.")
     return bands
+
+
+def load_profiles(path=PROFILES_FILE):
+    """The user profiles (who is using Argus) and the contact directory."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def for_profile(profile=None, bands=None, site=None, profiles=None):
+    """The band table and site profile, adjusted for who is using Argus.
+
+    A commercial ship also loads bands_maritime.csv and adds its profile's
+    extra_expected_bands to the site's expected list. No profile, or one with no
+    extras, leaves both as they are.
+    """
+    bands = list(bands if bands is not None else load_bands())
+    site = dict(site if site is not None else load_site())
+    if not profile:
+        return bands, site
+    profiles = profiles if profiles is not None else load_profiles()
+    entry = profiles["profiles"].get(profile)
+    if entry is None:
+        raise KeyError(f"Unknown profile {profile!r}.")
+    if profile in PROFILE_BANDS:
+        known = {band["id"] for band in bands}
+        bands += [band for band in load_bands(PROFILE_BANDS[profile]) if band["id"] not in known]
+    extra = [band for band in entry.get("extra_expected_bands", []) if band not in site["expected_bands"]]
+    site["expected_bands"] = list(site["expected_bands"]) + extra
+    return bands, site
 
 
 def site_path(path=None):
@@ -199,7 +231,18 @@ KIND_BY_BAND = {
     "fm_broadcast": "Radio stations",
     "noaa_weather": "Radio stations",
     "amateur_2m": "Ham radio",
+    # bands_maritime.csv, loaded for the commercial ship profile.
+    "marine_vhf": "Ships & boats",
+    "ais": "Ships & boats",
+    "marine_radar_s": "Ships & boats",
+    "epirb_406": "Distress beacons",
+    "inmarsat_down": "Satellite links",
+    "inmarsat_up": "Satellite links",
+    "iridium": "Satellite links",
 }
+
+# Bands where any visible signal needs a closer look, and what to call such a signal.
+ALERT_TITLES = {"epirb_406": "Possible distress beacon"}
 
 
 def _result(site, group, matches, reason, check_next, protected=False, title="", kind=None):
@@ -279,7 +322,7 @@ def check(observation, bands, site):
     if alert:
         band = alert[0]
         return _result(site, REVIEW, alert, f"{where} is in {band['name']}. {band['meaning']}", band["check_next"], True,
-                       title="Something on GPS")
+                       title=ALERT_TITLES.get(band["id"], "Something on GPS"))
 
     fits = [
         band
@@ -344,9 +387,9 @@ def check(observation, bands, site):
     return _result(site, EXPECTED, expected + drones, reason, band["check_next"], protected, title="Normal here")
 
 
-def check_all(observations, bands=None, site=None):
-    bands = bands if bands is not None else load_bands()
-    site = site if site is not None else load_site()
+def check_all(observations, bands=None, site=None, profile=None):
+    """Site-check every signal. `profile` is a user profile id from user_profiles.json."""
+    bands, site = for_profile(profile, bands, site)
     return [check(observation, bands, site) for observation in observations]
 
 

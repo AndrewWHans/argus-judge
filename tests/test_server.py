@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pipeline import analysis, lookup, server
+from pipeline import review as review_module
 from pipeline.inputs import InputError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ ROWS = [
 ]
 
 
-def fake_run(questions, observations):
+def fake_run(questions, observations, profile=None):
     # Row 0 gets the first answer (Morse), every other row gets "other".
     first = next(iter(questions["mode"]["criteria"]))
     return [
@@ -53,6 +54,7 @@ def client(monkeypatch):
     monkeypatch.setattr(analysis, "run", fake_run)
     monkeypatch.setattr(server, "_active", None)
     monkeypatch.setattr(server, "_source", None)
+    monkeypatch.setattr(server, "_signals", {})
     return TestClient(server.app)
 
 
@@ -336,7 +338,7 @@ def test_a_result_stands_when_the_site_profile_cannot_be_read(client, monkeypatc
 
 
 def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
-    def broken(_observations):
+    def broken(_observations, **_kwargs):
         raise FileNotFoundError("no site file")
 
     monkeypatch.setattr(server, "check_all", broken)
@@ -346,11 +348,11 @@ def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
     assert signals and all("triage" not in signal for signal in signals)
 
 
-def fake_run_with_site_check(questions, observations):
+def fake_run_with_site_check(questions, observations, profile=None):
     # Laya is faked; the site check is the real one, since it decides the verdict.
     return [
         {**row, "lookup": result}
-        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations))
+        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations, profile=profile))
     ]
 
 
@@ -411,3 +413,94 @@ def test_each_andrew_scene_plays_on_the_scan_page(client):
         scene = client.get("/scene", params={"name": name}).json()
         assert scene["badge"] == ANDREW
         assert len(scene["signals"]) == count
+
+
+# --- Profiles and review cards ----------------------------------------------------------
+
+
+SHIP = {"id": "commercial_ship", "fields": {"region": "US waters", "company_cso_phone": "+1 555 0100"}}
+
+
+def test_profiles_lists_both_roles_with_their_setup_fields(client):
+    found = client.get("/profiles").json()["profiles"]
+    assert [entry["id"] for entry in found] == ["military_site_survey", "commercial_ship"]
+    assert found[1]["label"] == "Commercial ship"
+    assert [field["id"] for field in found[0]["setup_fields"]][:2] == ["site_type", "region"]
+    assert "contacts_in_order" not in found[0]
+
+
+def test_review_card_for_the_drone_scene(scene_client):
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    res = scene_client.post("/review", json={"signal_id": "d3", "profile": SHIP})
+    assert res.status_code == 200
+    card = res.json()["card"]
+    assert (card["review_id"], card["urgency"]["label"]) == ("unexpected_drone_link", "Act now")
+    assert [contact["id"] for contact in card["contacts"]] == ["ship_master", "company_cso", "navcen"]
+    assert card["contacts"][1]["phone"] == "+1 555 0100"
+    assert "Position: Notre Dame" in card["report_text"]
+
+
+def test_review_card_for_the_jamming_assessment(scene_client):
+    scene_client.post("/scan", json={"scene": "jamming"})
+    card = scene_client.post(
+        "/review", json={"signal_id": "jamming", "profile": {"id": "military_site_survey"}}
+    ).json()["card"]
+    assert card["review_id"] == "possible_jamming"
+    assert card["contacts"][1]["status"] == "not_set_up"
+
+
+def test_a_ship_scan_expects_marine_bands_and_records_the_profile(scene_client):
+    summary = scene_client.post("/scan", json={"scene": "normal", "profile": "commercial_ship"}).json()["summary"]
+    assert summary["profile"] == "commercial_ship"
+    again = scene_client.post("/reclassify", json={"count": 1}).json()["summary"]
+    assert again["profile"] == "commercial_ship"
+
+
+def test_scene_takes_the_profile(client):
+    assert client.get("/scene", params={"profile": "commercial_ship"}).status_code == 200
+    res = client.get("/scene", params={"profile": "pirate"})
+    assert (res.status_code, res.json()["field"]) == (400, "profile")
+
+
+def test_an_unknown_profile_cannot_scan(client):
+    res = client.post("/scan", json={"scene": "drone", "profile": "pirate"})
+    assert res.status_code == 400 and "Known profiles" in res.json()["error"]
+
+
+def test_review_needs_a_result(client):
+    res = client.post("/review", json={"signal_id": "d3", "profile": SHIP})
+    assert res.status_code == 400
+
+
+def test_review_of_an_expected_or_missing_signal_is_a_404(scene_client):
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    assert scene_client.post("/review", json={"signal_id": "d1", "profile": SHIP}).status_code == 404
+    assert scene_client.post("/review", json={"signal_id": "zz", "profile": SHIP}).status_code == 404
+
+
+def test_review_as_another_role_than_the_scan_is_a_409(scene_client):
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    res = scene_client.post("/review", json={"signal_id": "d3", "profile": {"id": "military_site_survey"}})
+    assert res.status_code == 409
+
+
+def test_a_malformed_review_request_is_a_400(client):
+    res = client.post("/review", json={"signal_id": "d3"})
+    assert res.status_code == 400 and "profile" in res.json()["error"]
+
+
+def test_polish_falls_back_when_ollama_is_offline(scene_client, monkeypatch):
+    def offline(_prompt, _timeout):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(review_module, "_ask_model", offline)
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    plain = scene_client.post("/review", json={"signal_id": "d3", "profile": SHIP}).json()["card"]
+    tried = scene_client.post("/review", json={"signal_id": "d3", "profile": SHIP, "polish": True}).json()["card"]
+    assert tried == plain
+
+
+def test_clearing_forgets_the_review_facts(scene_client):
+    scene_client.post("/scan", json={"scene": "drone"})
+    scene_client.delete("/context")
+    assert server._signals == {}

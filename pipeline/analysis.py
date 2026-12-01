@@ -9,8 +9,11 @@ class OllamaError(RuntimeError):
     """Ollama could not be reached to free or reclaim the GPU."""
 
 
-def run(questions, observations):
-    """Answer every question for every observation, in input order."""
+def run(questions, observations, profile=None):
+    """Answer every question for every observation, in input order.
+
+    `profile` is who is using Argus (user_profiles.json); it changes what the site check expects.
+    """
     # Laya and the Ollama model do not both fit on a small GPU, so they take turns.
     try:
         unload()
@@ -34,7 +37,7 @@ def run(questions, observations):
         except SystemExit as exc:
             raise OllamaError(str(exc)) from exc
     # The site check needs no GPU: plain rules over the files in data/context/.
-    lookups = check_all(observations)
+    lookups = check_all(observations, profile=profile)
     return [
         {"id": observation["id"], "state": describe(observation), "answers": answer, "lookup": lookup}
         for observation, answer, lookup in zip(observations, answers, lookups)
