@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from pipeline import analysis, lookup, server
 from pipeline import review as review_module
+from pipeline import trace as trace_module
 from pipeline.inputs import InputError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +24,7 @@ ROWS = [
 ]
 
 
-def fake_run(questions, observations, profile=None):
+def fake_run(questions, observations, profile=None, fields=None):
     # Row 0 gets the first answer (Morse), every other row gets "other".
     first = next(iter(questions["mode"]["criteria"]))
     return [
@@ -338,7 +339,7 @@ def test_a_result_stands_when_the_site_profile_cannot_be_read(client, monkeypatc
 
 
 def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
-    def broken(_observations, **_kwargs):
+    def broken(*_args, **_kwargs):
         raise FileNotFoundError("no site file")
 
     monkeypatch.setattr(server, "check_all", broken)
@@ -348,11 +349,11 @@ def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
     assert signals and all("triage" not in signal for signal in signals)
 
 
-def fake_run_with_site_check(questions, observations, profile=None):
+def fake_run_with_site_check(questions, observations, profile=None, fields=None):
     # Laya is faked; the site check is the real one, since it decides the verdict.
     return [
         {**row, "lookup": result}
-        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations, profile=profile))
+        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations, profile=profile, fields=fields))
     ]
 
 
@@ -504,3 +505,51 @@ def test_clearing_forgets_the_review_facts(scene_client):
     scene_client.post("/scan", json={"scene": "drone"})
     scene_client.delete("/context")
     assert server._signals == {}
+
+
+# --- Sign-in answers and the pipeline trace ---------------------------------------------
+
+PLANT = "Critical infrastructure (power, water, comms)"
+
+
+def test_scan_uses_the_site_answers_only(scene_client):
+    setup = {"site_type": PLANT, "region": "Europe", "team_leader_phone": "+1 555"}
+    summary = scene_client.post(
+        "/scan", json={"scene": "normal", "profile": "military_site_survey", "setup": setup}
+    ).json()["summary"]
+    assert summary["setup"] == {"site_type": PLANT, "region": "Europe"}
+    assert summary["provenance"]["site"]["name"] == "Power plant (demo site), Europe"
+    assert "site_power_plant.json" in summary["provenance"]["versions"]["site_profile"]
+    # A power plant does not expect 2.4 GHz Wi-Fi.
+    assert summary["site_report"]["counts"]["expected"] == 0
+    again = scene_client.post("/reclassify", json={"count": 2}).json()["summary"]
+    assert again["setup"] == summary["setup"]
+
+
+def test_scene_signals_carry_a_seven_stage_trace(client):
+    scene = client.get("/scene", params={"name": "drone", "profile": "commercial_ship", "region": "Baltic"}).json()
+    assert scene["location"]["name"].endswith("Baltic")
+    for signal in scene["signals"]:
+        assert list(signal["trace"]["stages"]) == list(trace_module.STAGES)
+    flagged = next(signal for signal in scene["signals"] if signal["id"] == "d3")
+    assert flagged["trace"]["stages"]["act"]["card"]["review_id"] == "unexpected_drone_link"
+
+
+def test_scene_without_a_profile_has_traces_but_no_cards(client):
+    scene = client.get("/scene", params={"name": "drone"}).json()
+    assert all(signal["trace"]["stages"]["act"]["card"] is None for signal in scene["signals"])
+
+
+def test_post_scene_puts_the_users_phones_on_the_cards(client):
+    fields = {"region": "US waters", "company_cso_phone": "+1 555 0100"}
+    scene = client.post("/scene", json={"name": "drone", "profile": "commercial_ship", "fields": fields}).json()
+    card = next(signal for signal in scene["signals"] if signal["id"] == "d3")["trace"]["stages"]["act"]["card"]
+    assert card["contacts"][1]["phone"] == "+1 555 0100"
+
+
+def test_the_jamming_scene_traces_the_assessment_last(client):
+    scene = client.get("/scene", params={"name": "jamming", "profile": "military_site_survey"}).json()
+    stages = scene["jamming"]["trace"]["stages"]
+    assert stages["detect"]["noise_rise_db"] == 18.0
+    assert stages["act"]["card"]["review_id"] == "possible_jamming"
+    assert len(scene["signals"]) == 1

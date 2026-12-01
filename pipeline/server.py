@@ -10,10 +10,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import analysis, checkpoint, review
+from pipeline import analysis, checkpoint, review, trace
 from pipeline.context import build_context, build_summary, is_jamming_flagged
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
-from pipeline.lookup import check_all, for_profile, load_profiles, load_site, provenance
+from pipeline.lookup import SITE_FIELDS, check_all, for_profile, load_profiles, provenance, site_for
 
 app = FastAPI(title="Laya pipeline")
 
@@ -36,11 +36,21 @@ class ClassifyRequest(BaseModel):
     data: Upload | list[Upload]
     # Who is using Argus (data/context/user_profiles.json); changes what the site check expects.
     profile: str | None = None
+    # Its sign-in answers; only site_type and region are used (they pick the site and frequency list).
+    setup: dict[str, str] = {}
 
 
 class ScanRequest(BaseModel):
     scene: str = "campus"
     profile: str | None = None
+    setup: dict[str, str] = {}
+
+
+class SceneRequest(BaseModel):
+    name: str = "campus"
+    profile: str | None = None
+    # All sign-in answers, so each flagged signal's review card shows the user's contacts.
+    fields: dict[str, str] = {}
 
 
 class ReviewProfile(BaseModel):
@@ -173,26 +183,31 @@ def _names(knowledge, data):
     }
 
 
-def _provenance():
+def _site_setup(fields):
+    """The sign-in answers the site check uses (site type and region), without empty ones."""
+    return {key: str(fields[key]) for key in SITE_FIELDS if (fields or {}).get(key)}
+
+
+def _provenance(profile=None, setup=None):
     """Site, coordinates and file versions behind a result, so a packet can say what it used.
 
     None if the site profile or band table cannot be read; the result itself still stands.
     """
     try:
-        found = provenance()
+        found = provenance(profile=profile, fields=setup)
     except (OSError, ValueError, KeyError):
         return None
     found["versions"]["model"] = checkpoint.label()
     return found
 
 
-def _location():
+def _location(profile=None, setup=None):
     """Where the sensor is, from the site profile. Never from a GPS fix or the browser.
 
     None if the site profile cannot be read.
     """
     try:
-        site = load_site()
+        site = site_for(profile, setup)
     except (OSError, ValueError, KeyError):
         return None
     location = {"name": site.get("name", "this site"), "source": "site_profile"}
@@ -202,10 +217,10 @@ def _location():
     return location
 
 
-def _signal_facts(observations, rows, jamming, profile):
+def _signal_facts(observations, rows, jamming, profile, setup=None):
     """Facts for each flagged signal's review card, by id. Empty if the site files cannot be read."""
     try:
-        bands, site = for_profile(profile)
+        bands, site = for_profile(profile, fields=setup)
     except (OSError, ValueError, KeyError):
         return {}
     found = {}
@@ -217,18 +232,20 @@ def _signal_facts(observations, rows, jamming, profile):
     return found
 
 
-def _execute(questions, observations, names, total, offset, knowledge, data, jamming=None, profile=None):
+def _execute(questions, observations, names, total, offset, knowledge, data, jamming=None, profile=None, setup=None):
     """Classify one slice and, only if that succeeds, make it the current result.
 
     `jamming` is a scene's jamming assessment, if it has one; it is kept with the source so
-    a later slice of the same scene is judged the same way. `profile` is who is using Argus.
+    a later slice of the same scene is judged the same way. `profile` is who is using Argus,
+    `setup` the sign-in answers that pick the site (site type, region).
     """
+    setup = _site_setup(setup)
     global _active, _source, _signals
     if not _lock.acquire(blocking=False):
         return _error(409, "Laya is already classifying. Wait for it to finish.")
     try:
         started = time.perf_counter()
-        rows = analysis.run(questions, observations, profile)
+        rows = analysis.run(questions, observations, profile, setup)
         seconds = time.perf_counter() - started
     except InputError as exc:
         return _error(400, str(exc), exc.field)
@@ -239,16 +256,24 @@ def _execute(questions, observations, names, total, offset, knowledge, data, jam
     finally:
         _lock.release()
     summary = build_summary(names, questions, rows, total, seconds, offset, jamming)
-    summary["provenance"] = _provenance()
+    summary["provenance"] = _provenance(profile, setup)
     summary["profile"] = profile
+    summary["setup"] = setup
     _active = {
         "summary": summary,
         "context": build_context(names, questions, rows, total, offset, jamming),
         "offset": offset,
         "count": len(rows),
     }
-    _source = {"knowledge": knowledge, "data": data, "names": names, "jamming": jamming, "profile": profile}
-    _signals = _signal_facts(observations, rows, jamming, profile)
+    _source = {
+        "knowledge": knowledge,
+        "data": data,
+        "names": names,
+        "jamming": jamming,
+        "profile": profile,
+        "setup": setup,
+    }
+    _signals = _signal_facts(observations, rows, jamming, profile, setup)
     return {"summary": summary}
 
 
@@ -277,6 +302,7 @@ def classify(request: ClassifyRequest):
         knowledge_parts,
         data_parts,
         profile=request.profile,
+        setup=request.setup,
     )
 
 
@@ -287,43 +313,73 @@ def _scene(name):
     return scene, None
 
 
-@app.get("/scene")
-def scene(name: str = "campus", profile: str | None = None):
-    """What the Scan button will play: title, badge and each signal, for the animation.
-
-    Each signal carries its site-check result (kind, title, triage) so the sweep can color
-    and name dots before Laya finishes. The site check is plain rules, so this is instant.
-    """
+def _scene_payload(name, profile, fields):
+    """A scene's signals with their site check and pipeline trace (pipeline/trace.py)."""
     found, error = _scene(name)
     if error:
         return error
     if error := _profile_error(profile):
         return error
+    setup = _site_setup(fields)
     try:
         observations, total = combine_observations(
             [(found["data"].name, found["data"].read_text(encoding="utf-8"))]
         )
-    except (OSError, InputError) as exc:
+        jamming = json.loads(found["jamming"].read_text(encoding="utf-8")) if "jamming" in found else None
+    except (OSError, InputError, json.JSONDecodeError) as exc:
         return _error(500, f"The demo scene could not be read: {exc}")
     try:
-        lookups = check_all(observations, profile=profile)
+        bands, site = for_profile(profile, fields=setup)
+        lookups = check_all(observations, bands, site)
     except (OSError, ValueError, KeyError):
         # A broken band table or site file should not stop the animation; dots stay uncolored.
+        bands = site = None
         lookups = [None] * len(observations)
+
+    def traced(observation, facts):
+        try:
+            card = review.build_card(facts, profile, fields, location=_location(profile, setup)) if profile else None
+        except (OSError, ValueError, KeyError):
+            card = None
+        return trace.signal_trace(observation, facts, card)
+
     signals = []
     for row, lookup in zip(observations, lookups):
         signal = {"id": str(row["id"]), "frequency_hz": row["center_frequency_hz"]}
         if lookup:
             signal.update(kind=lookup["kind"], title=lookup["title"], triage=lookup["triage"])
+            signal["trace"] = traced(row, review.signal_facts(row, lookup, bands, site))
         signals.append(signal)
-    return {
+    payload = {
         "name": name,
         "title": found["title"],
         "badge": found["badge"],
         "total": total,
         "signals": signals,
-        "location": _location(),
+        "location": _location(profile, setup),
     }
+    if is_jamming_flagged(jamming) and bands is not None:
+        # Judged on the band as a whole, so kept apart from the signals; the pipeline view shows it last.
+        payload["jamming"] = {"trace": traced({}, review.jamming_facts(jamming, bands))}
+    return payload
+
+
+@app.get("/scene")
+def scene(name: str = "campus", profile: str | None = None, site_type: str | None = None, region: str | None = None):
+    """What the Scan button will play: title, badge and each signal, for the animation.
+
+    Each signal carries its site-check result (kind, title, triage) and its pipeline trace,
+    so the scan page can show every stage before Laya finishes. The site check is plain
+    rules, so this is instant. POST /scene takes all sign-in answers, for review cards
+    with the user's own phone numbers.
+    """
+    return _scene_payload(name, profile, {"site_type": site_type, "region": region})
+
+
+@app.post("/scene")
+def scene_with_fields(request: SceneRequest):
+    """GET /scene with every sign-in answer in the body, so phone numbers stay out of URLs."""
+    return _scene_payload(request.name, request.profile, request.fields)
 
 
 @app.post("/scan")
@@ -354,6 +410,7 @@ def scan(request: ScanRequest):
         data_parts,
         jamming,
         request.profile,
+        request.setup,
     )
     if isinstance(response, dict) and _active:
         badge = {"name": request.scene, "title": found["title"], "badge": found["badge"]}
@@ -398,6 +455,7 @@ def reclassify(request: ReclassifyRequest):
         _source["data"],
         _source.get("jamming"),
         _source.get("profile"),
+        _source.get("setup"),
     )
 
 
@@ -421,7 +479,8 @@ def review_card(request: ReviewRequest):
     if facts is None:
         return _error(404, f"Signal {request.signal_id!r} is not in the current result.")
     try:
-        card = review.build_card(facts, profile, request.profile.fields, location=_location())
+        location = _location(profile, _active["summary"].get("setup"))
+        card = review.build_card(facts, profile, request.profile.fields, location=location)
     except (OSError, ValueError, KeyError) as exc:
         return _error(500, f"The review playbook could not be read: {exc}")
     if card is None:

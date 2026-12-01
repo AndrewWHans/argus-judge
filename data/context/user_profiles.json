@@ -14,7 +14,8 @@
             "Forward operating site",
             "Critical infrastructure (power, water, comms)",
             "Training area"
-          ]
+          ],
+          "hint": "Sets which signals count as normal here: critical infrastructure is judged as a power plant, the others as the demo site."
         },
         {
           "id": "region",
@@ -26,17 +27,20 @@
             "Indo-Pacific",
             "Africa",
             "Other"
-          ]
+          ],
+          "hint": "Sets the frequency list: the US table in the United States, an overseas list elsewhere. In Europe and the Middle East, a GPS signal is Act now."
         },
         {
           "id": "unit_spectrum_manager_phone",
           "label": "Unit spectrum manager / S6 phone",
-          "type": "phone"
+          "type": "phone",
+          "hint": "Tap-to-call number for your spectrum manager on review cards. Blank shows \"not set up yet\"."
         },
         {
           "id": "team_leader_phone",
           "label": "Team leader phone",
-          "type": "phone"
+          "type": "phone",
+          "hint": "Tap-to-call number for your team leader, the first contact on every review card."
         }
       ],
       "contacts_in_order": [
@@ -58,7 +62,8 @@
         {
           "id": "ship_name",
           "label": "Ship name",
-          "type": "text"
+          "type": "text",
+          "hint": "Goes on the report you copy from a review card."
         },
         {
           "id": "mode",
@@ -67,7 +72,8 @@
             "In port",
             "Coastal",
             "Open sea"
-          ]
+          ],
+          "hint": "Goes on the report you copy, so whoever reads it knows where the ship was."
         },
         {
           "id": "region",
@@ -79,17 +85,20 @@
             "Black Sea",
             "Baltic",
             "Other"
-          ]
+          ],
+          "hint": "Sets the frequency list and who to report to: US waters use the US table and NAVCEN; other seas an overseas list and UKMTO or the NATO Shipping Centre. In the Red Sea, Gulf, Mediterranean, Black Sea and Baltic, a GPS signal is Act now."
         },
         {
           "id": "flag",
           "label": "Flag state",
-          "type": "text"
+          "type": "text",
+          "hint": "A US flag adds NAVCEN to your contacts. Also goes on the report you copy."
         },
         {
           "id": "company_cso_phone",
           "label": "Company Security Officer phone",
-          "type": "phone"
+          "type": "phone",
+          "hint": "Tap-to-call number for your Company Security Officer on review cards. Blank shows \"not set up yet\"."
         }
       ],
       "contacts_in_order": [

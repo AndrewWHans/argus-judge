@@ -127,7 +127,18 @@
         "Which systems lost GPS or showed errors",
         "Other navigation used and how accurate it was",
         "What Argus measured and screenshots"
-      ]
+      ],
+      "raise_in_regions": {
+        "urgency": "urgent",
+        "regions": [
+          "Europe",
+          "Middle East",
+          "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf",
+          "Mediterranean",
+          "Black Sea",
+          "Baltic"
+        ]
+      }
     },
     {
       "id": "unexpected_drone_link",

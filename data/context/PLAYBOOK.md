@@ -18,6 +18,8 @@ Bridge teams and security officers on merchant ships, in port or underway.
 
 Setup at login: Ship name, Where are you?, Sea area, Flag state, Company Security Officer phone.
 
+What each setup answer changes is listed under the field at sign-in (`hint` in `user_profiles.json`) and in [README.md](README.md#what-the-sign-in-answers-change).
+
 ## Contacts
 
 | Contact | Phone | Other | Use for |
@@ -61,6 +63,8 @@ Triggered by: judge: noise-floor rise; wide signal (over 1 MHz) with no known so
 *Why it matters:* Jamming can cut GPS, radios and data links. Early reports help others nearby and find the source.
 
 ### Signal in the GPS band (Act now)
+
+Act now in every region; `raise_in_regions` keeps it Act now in Europe, the Middle East, the Red Sea / Gulf, the Mediterranean, the Black Sea and the Baltic even if the default is lowered.
 
 Triggered by: site check: gnss_l1 (alert_any_signal); classifier: gnss_jammer.
 

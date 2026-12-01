@@ -351,6 +351,12 @@ def report_text(card, facts, profile, fields, location):
     lines = [f"ARGUS REPORT: {card['title']} ({card['urgency']['label']})"]
     if fields.get("ship_name"):
         lines.append(f"Ship: {fields['ship_name']}" + (f", flag {fields['flag']}" if fields.get("flag") else ""))
+    elif fields.get("flag"):
+        lines.append(f"Flag: {fields['flag']}")
+    if fields.get("mode"):
+        lines.append(f"Where: {fields['mode']}" + (f", {fields['region']}" if fields.get("region") else ""))
+    elif fields.get("region"):
+        lines.append(f"Region: {fields['region']}")
     if fields.get("site_type"):
         lines.append(f"Site type: {fields['site_type']}")
     lines += [
@@ -367,6 +373,20 @@ def report_text(card, facts, profile, fields, location):
     return "\n".join(lines)
 
 
+URGENCY_ORDER = ("log", "soon", "urgent")
+
+
+def urgency(entry, fields=None):
+    """A review's urgency, raised where the playbook says so for the user's region (never lowered)."""
+    level = entry["urgency"]
+    raise_to = entry.get("raise_in_regions")
+    region = (fields or {}).get("region")
+    if raise_to and region in raise_to.get("regions", []):
+        if URGENCY_ORDER.index(raise_to["urgency"]) > URGENCY_ORDER.index(level):
+            level = raise_to["urgency"]
+    return level
+
+
 def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, location=None):
     """The review card for one flagged signal, or None if the signal is expected here."""
     playbook = playbook or load_playbook()
@@ -377,6 +397,7 @@ def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, loc
     if profile_id not in profiles["profiles"]:
         raise KeyError(f"Unknown profile {profile_id!r}.")
     entry = playbook["by_id"][which]
+    level = urgency(entry, fields)
     profile = profiles["profiles"][profile_id]
     values = placeholders(facts)
     card = {
@@ -385,7 +406,7 @@ def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, loc
         "profile": profile_id,
         "card_order": list(playbook["card_order"]),
         "title": entry["title"],
-        "urgency": {"level": entry["urgency"], "label": playbook["urgency_labels"][entry["urgency"]]},
+        "urgency": {"level": level, "label": playbook["urgency_labels"][level]},
         "detected": fill(entry["detected"][profile_id], values),
         "do_now": list(entry["do_now"][profile_id]),
         "characteristics": characteristics(facts, entry.get("characteristics", [])),

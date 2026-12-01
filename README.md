@@ -117,7 +117,7 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
 | `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
 
-`/classify` and `/scan` (and `GET /scene`) also take a `profile`: a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals.
+`/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `GET /scene` takes the same as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, for the Scan page.
 
 One result is kept at a time, in memory. A second run started while one is going is refused.
 

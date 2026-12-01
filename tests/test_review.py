@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from pipeline import lookup, review
+from pipeline import lookup, review, trace
 
 PLAYBOOK = review.load_playbook()
 PROFILES = lookup.load_profiles()
@@ -307,3 +307,97 @@ def test_the_polish_prompt_carries_the_llm_rules_and_tone():
     for rule in PLAYBOOK["llm_rules"]:
         assert rule in seen["prompt"]
     assert PROFILES["profiles"][SHIP]["tone"] in seen["prompt"]
+
+
+# --- Region raises urgency ----------------------------------------------------------------
+
+RAISED = {
+    "Europe",
+    "Middle East",
+    "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf",
+    "Mediterranean",
+    "Black Sea",
+    "Baltic",
+}
+
+
+def region_options(profile):
+    return next(f["options"] for f in PROFILES["profiles"][profile]["setup_fields"] if f["id"] == "region")
+
+
+@pytest.mark.parametrize(
+    ("profile", "region"),
+    [(MILITARY, option) for option in region_options(MILITARY)] + [(SHIP, option) for option in region_options(SHIP)],
+)
+def test_gps_is_act_now_in_the_raised_regions(profile, region):
+    built = card(facts_for(GPS, profile), profile, {"region": region})
+    if region in RAISED:
+        assert built["urgency"] == {"level": "urgent", "label": "Act now"}
+    assert set(PLAYBOOK["by_id"]["gnss_band_signal"]["raise_in_regions"]["regions"]) == RAISED
+
+
+def test_raising_works_from_a_lower_urgency_and_never_lowers():
+    entry = {**PLAYBOOK["by_id"]["gnss_band_signal"], "urgency": "soon"}
+    assert review.urgency(entry, {"region": "Baltic"}) == "urgent"
+    assert review.urgency(entry, {"region": "US waters"}) == "soon"
+    assert review.urgency(entry, {}) == "soon"
+    lowered = {**entry, "urgency": "urgent", "raise_in_regions": {"urgency": "log", "regions": ["Baltic"]}}
+    assert review.urgency(lowered, {"region": "Baltic"}) == "urgent"
+
+
+def test_other_reviews_ignore_the_region():
+    built = card(facts_for(MYSTERY), MILITARY, {"region": "Europe"})
+    assert built["urgency"]["level"] == "log"
+
+
+def test_the_report_says_where_the_ship_is():
+    built = card(facts_for(GPS, SHIP), SHIP, {"ship_name": "MV Example", "mode": "Coastal", "region": "Baltic"})
+    assert "Where: Coastal, Baltic" in built["report_text"]
+    military = card(facts_for(GPS), MILITARY, {"site_type": "Training area", "region": "Europe"})
+    assert "Site type: Training area" in military["report_text"]
+    assert "Region: Europe" in military["report_text"]
+
+
+# --- Pipeline trace -----------------------------------------------------------------------
+
+
+def test_a_trace_has_every_stage_with_the_real_values():
+    observation = {
+        **DRONE,
+        "snr_db": 21.0,
+        "duty_cycle": 0.3,
+        "sample_rate_hz": 20e6,
+        "signal_class": "drone_link",
+        "class_confidence": 0.81,
+        "class_probs": {"wifi": 0.12, "drone_link": 0.81, "bluetooth": 0.05, "lora": 0.02},
+    }
+    facts = facts_for(observation)
+    built = card(facts)
+    found = trace.signal_trace(observation, facts, built)
+    stages = found["stages"]
+    assert tuple(stages) == trace.STAGES
+    assert stages["listen"] == {
+        "frequency_hz": 2442.5e6,
+        "range": None,
+        "band_name": "Drone control link (2.4 GHz)",
+        "coarse_band": "UHF",
+        "sample_rate_hz": 20e6,
+    }
+    assert stages["detect"]["snr_db"] == 21.0
+    assert stages["measure"]["bandwidth_hz"] == 8e6 and stages["measure"]["hopping"] is True
+    assert [entry["label"] for entry in stages["classify"]["top"]] == ["drone_link", "wifi", "bluetooth"]
+    assert stages["classify"]["source"] == "model"
+    assert stages["classify"]["threshold"] == review.LOW_CONFIDENCE
+    assert stages["check_site"]["group"] == "needs_review"
+    assert stages["decide"]["review_id"] == "unexpected_drone_link"
+    assert stages["decide"]["urgency"]["label"] == "Act now"
+    assert stages["act"]["card"] == built
+
+
+def test_a_trace_of_an_expected_signal_has_no_card_and_marks_missing_values():
+    facts = facts_for(WIFI)
+    found = trace.signal_trace(WIFI, facts, card(facts))
+    assert found["stages"]["act"]["card"] is None
+    assert found["stages"]["decide"]["review_id"] is None
+    assert found["stages"]["detect"]["snr_db"] is None
+    assert found["stages"]["classify"] == {"label": None, "confidence": None, "source": None, "top": [], "threshold": 0.5}

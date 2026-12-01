@@ -36,6 +36,18 @@ PROFILES_FILE = CONTEXT / "user_profiles.json"
 # distress beacons and ship satellite terminals, which a land site's table leaves out.
 PROFILE_BANDS = {"commercial_ship": CONTEXT / "bands_maritime.csv"}
 
+# What the sign-in answers change (user_profiles.json setup_fields). Only these answers
+# reach the site check; phone numbers never do.
+SITE_FIELDS = ("site_type", "region")
+# Military "Site type": critical infrastructure is judged as a power plant; the other
+# site types (base perimeter, forward operating site, training area) as the demo site.
+POWER_PLANT_SITE = CONTEXT / "site_power_plant.json"
+SITE_TYPE_FILES = {"Critical infrastructure (power, water, comms)": POWER_PLANT_SITE}
+# "Region" (military) and "Sea area" (ship): these use the US table (FCC / NTIA), as the
+# demo site does; any other answer swaps in the overseas frequency list.
+US_REGIONS = {"United States", "US waters"}
+OVERSEAS_SITE = CONTEXT / "site_example_overseas.json"
+
 EXPECTED = "expected"
 UNKNOWN = "unknown"
 REVIEW = "needs_review"
@@ -93,15 +105,50 @@ def load_profiles(path=PROFILES_FILE):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def for_profile(profile=None, bands=None, site=None, profiles=None):
+def site_files(profile=None, fields=None):
+    """The site files the sign-in answers select: the site type's profile, then the region's list if not the US."""
+    fields = fields or {}
+    files = [site_path()]
+    if profile == "military_site_survey" and fields.get("site_type") in SITE_TYPE_FILES:
+        files = [SITE_TYPE_FILES[fields["site_type"]]]
+    region = fields.get("region")
+    if region and region not in US_REGIONS:
+        files.append(OVERSEAS_SITE)
+    return files
+
+
+def site_for(profile=None, fields=None):
+    """The site profile for who is using Argus and where.
+
+    Outside the US the overseas file supplies the frequency list: its expected bands,
+    kept only where this kind of site uses them (a power plant still expects no 2.4 GHz
+    Wi-Fi), plus bands only that region has (868 MHz devices), and its restricted list.
+    The location is dropped, since the demo coordinates are in the US.
+    """
+    files = site_files(profile, fields)
+    site = load_site(files[0])
+    if len(files) == 1:
+        return site
+    region_list = load_site(files[1])
+    us_list = set(load_site(DEFAULT_SITE)["expected_bands"])
+    uses = set(site["expected_bands"])
+    site = {key: value for key, value in site.items() if key not in ("latitude", "longitude")}
+    site["expected_bands"] = [band for band in region_list["expected_bands"] if band in uses or band not in us_list]
+    site["restricted"] = list(site["restricted"]) + list(region_list["restricted"])
+    site["frequency_list"] = region_list.get("frequency_list", "")
+    site["name"] = f"{site['name']}, {fields['region']}"
+    return site
+
+
+def for_profile(profile=None, bands=None, site=None, profiles=None, fields=None):
     """The band table and site profile, adjusted for who is using Argus.
 
-    A commercial ship also loads bands_maritime.csv and adds its profile's
-    extra_expected_bands to the site's expected list. No profile, or one with no
-    extras, leaves both as they are.
+    The sign-in answers pick the site profile (site_for). A commercial ship also loads
+    bands_maritime.csv and adds its profile's extra_expected_bands to the site's
+    expected list. No profile, or one with no extras, leaves both as they are.
     """
     bands = list(bands if bands is not None else load_bands())
-    site = dict(site if site is not None else load_site())
+    site = dict(site if site is not None else site_for(profile, fields))
     if not profile:
         return bands, site
     profiles = profiles if profiles is not None else load_profiles()
@@ -129,10 +176,12 @@ def file_version(path):
     return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
 
-def provenance(site_file=None, bands_file=BANDS_FILE):
+def provenance(site_file=None, bands_file=BANDS_FILE, profile=None, fields=None):
     """Which site and which reference files a site check used, for a packet sent to HQ."""
-    path = site_path(site_file)
-    site = load_site(path)
+    if site_file is not None:
+        files, site = [site_path(site_file)], load_site(site_file)
+    else:
+        files, site = site_files(profile, fields), site_for(profile, fields)
     return {
         "site": {
             key: site[key]
@@ -141,7 +190,7 @@ def provenance(site_file=None, bands_file=BANDS_FILE):
         },
         "versions": {
             "band_table": f"{Path(bands_file).name} {file_version(bands_file)}",
-            "site_profile": f"{path.name} {file_version(path)}",
+            "site_profile": " + ".join(f"{path.name} {file_version(path)}" for path in files),
         },
     }
 
@@ -387,9 +436,9 @@ def check(observation, bands, site):
     return _result(site, EXPECTED, expected + drones, reason, band["check_next"], protected, title="Normal here")
 
 
-def check_all(observations, bands=None, site=None, profile=None):
-    """Site-check every signal. `profile` is a user profile id from user_profiles.json."""
-    bands, site = for_profile(profile, bands, site)
+def check_all(observations, bands=None, site=None, profile=None, fields=None):
+    """Site-check every signal. `profile` is a user profile id from user_profiles.json, `fields` its sign-in answers."""
+    bands, site = for_profile(profile, bands, site, fields=fields)
     return [check(observation, bands, site) for observation in observations]
 
 

@@ -279,3 +279,98 @@ def test_a_distress_beacon_needs_a_closer_look_under_its_own_title():
 def test_an_unknown_profile_is_refused():
     with pytest.raises(KeyError):
         lookup.for_profile("pirate", BANDS, SITE)
+
+
+
+# --- Sign-in answers pick the site ------------------------------------------------------
+
+
+PROFILES = lookup.load_profiles()["profiles"]
+
+
+def options(profile, field):
+    return next(entry["options"] for entry in PROFILES[profile]["setup_fields"] if entry["id"] == field)
+
+
+@pytest.mark.parametrize("site_type", options("military_site_survey", "site_type"))
+def test_each_site_type_picks_a_site_profile(site_type):
+    files = lookup.site_files("military_site_survey", {"site_type": site_type, "region": "United States"})
+    expected = "site_power_plant.json" if site_type.startswith("Critical infrastructure") else "site.json"
+    assert [path.name for path in files] == [expected]
+
+
+def test_the_site_type_mapping_names_real_options():
+    assert set(lookup.SITE_TYPE_FILES) <= set(options("military_site_survey", "site_type"))
+
+
+@pytest.mark.parametrize(
+    ("profile", "region"),
+    [("military_site_survey", region) for region in options("military_site_survey", "region")]
+    + [("commercial_ship", region) for region in options("commercial_ship", "region")],
+)
+def test_each_region_picks_a_frequency_list(profile, region):
+    files = [path.name for path in lookup.site_files(profile, {"region": region})]
+    if region in ("United States", "US waters"):
+        assert files == ["site.json"]
+    else:
+        assert files == ["site.json", "site_example_overseas.json"]
+        site = lookup.site_for(profile, {"region": region})
+        assert site["frequency_list"].startswith("Example only")
+        assert "latitude" not in site and site["name"].endswith(region)
+
+
+def test_the_us_region_names_are_real_options():
+    regions = set(options("military_site_survey", "region")) | set(options("commercial_ship", "region"))
+    assert lookup.US_REGIONS <= regions
+
+
+def test_site_type_only_applies_to_the_military_profile():
+    files = lookup.site_files("commercial_ship", {"site_type": "Critical infrastructure (power, water, comms)"})
+    assert [path.name for path in files] == ["site.json"]
+
+
+def test_no_answers_keep_the_demo_site():
+    assert lookup.site_for() == lookup.load_site()
+    assert lookup.site_for("military_site_survey", {}) == lookup.load_site()
+
+
+def test_a_power_plant_does_not_expect_wifi_24_but_a_base_does():
+    wifi = signal(2437, 20000, "OFDM", hopping=False)
+    plant = {"site_type": "Critical infrastructure (power, water, comms)", "region": "United States"}
+    base = {"site_type": "Base perimeter", "region": "United States"}
+    assert lookup.check_all([wifi], profile="military_site_survey", fields=plant)[0]["triage"] == "unknown"
+    assert lookup.check_all([wifi], profile="military_site_survey", fields=base)[0]["triage"] == "expected"
+
+
+def test_overseas_lists_keep_868_and_what_the_site_type_uses():
+    plant = lookup.site_for(
+        "military_site_survey", {"site_type": "Critical infrastructure (power, water, comms)", "region": "Europe"}
+    )
+    assert "srd_868" in plant["expected_bands"]
+    assert "wifi_24" not in plant["expected_bands"]  # in the overseas list, but a power plant does not use it
+    assert plant["restricted"]  # the overseas list's restricted channel
+
+
+def test_868_mhz_is_expected_in_europe_and_not_in_the_us():
+    lora = signal(868.3, 125, "LoRa")
+    europe = lookup.check_all([lora], profile="military_site_survey", fields={"region": "Europe"})[0]
+    us = lookup.check_all([lora], profile="military_site_survey", fields={"region": "United States"})[0]
+    assert europe["triage"] == "expected"
+    assert us["triage"] != "expected"
+
+
+def test_a_ship_abroad_still_expects_marine_bands():
+    site = lookup.for_profile("commercial_ship", fields={"region": "Baltic"})[1]
+    assert {"marine_vhf", "ais", "srd_868"} <= set(site["expected_bands"])
+
+
+def test_provenance_names_every_site_file_used():
+    found = lookup.provenance(profile="military_site_survey", fields={"region": "Europe"})
+    assert found["versions"]["site_profile"].startswith("site.json sha256:")
+    assert " + site_example_overseas.json sha256:" in found["versions"]["site_profile"]
+
+
+def test_every_setup_field_says_what_it_changes():
+    for profile in PROFILES.values():
+        for field in profile["setup_fields"]:
+            assert field.get("hint"), field["id"]
