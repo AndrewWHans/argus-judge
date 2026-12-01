@@ -1,0 +1,81 @@
+"use client";
+
+import { create } from "zustand";
+
+import { EMPTY_SAVED, parseSaved, type Profile, type ProfileFields, type SavedProfile } from "@/lib/review";
+
+const STORAGE_KEY = "argus.profile";
+
+type ProfileState = SavedProfile & {
+  /** The saved choice has been read (false during the first render, so the app does not flash). */
+  restored: boolean;
+  /** The roles from GET /profiles, once loaded. */
+  profiles: Profile[] | null;
+  loadError: boolean;
+  restore: () => void;
+  load: () => Promise<void>;
+  /** Sign in as a role with its setup answers. */
+  choose: (profile: string, fields: ProfileFields) => void;
+  /** Back to the sign-in page. The answers stay, so switching back is quick. */
+  switchRole: () => void;
+};
+
+function save(state: SavedProfile) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Private windows and blocked storage: the sign-in lasts until the page reloads.
+  }
+}
+
+/**
+ * Who is using Argus. A demo sign-in: no account, nothing leaves this computer. The
+ * answers (region, phone numbers) are kept in this browser and sent only to the local
+ * Laya service, to fill in review cards.
+ */
+export const useProfile = create<ProfileState>((set, get) => ({
+  ...EMPTY_SAVED,
+  restored: false,
+  profiles: null,
+  loadError: false,
+
+  restore: () => {
+    let saved = EMPTY_SAVED;
+    try {
+      saved = parseSaved(window.localStorage.getItem(STORAGE_KEY));
+    } catch {
+      // Storage unavailable: start signed out.
+    }
+    set({ ...saved, restored: true });
+  },
+
+  load: async () => {
+    set({ loadError: false });
+    try {
+      const res = await fetch("/api/pipeline/profiles");
+      const payload = res.ok ? await res.json() : null;
+      if (!Array.isArray(payload?.profiles)) throw new Error("no profiles");
+      set({ profiles: payload.profiles });
+    } catch {
+      set({ loadError: true });
+    }
+  },
+
+  choose: (profile, fields) => {
+    const next = { active: profile, fields: { ...get().fields, [profile]: fields } };
+    set(next);
+    save(next);
+  },
+
+  switchRole: () => {
+    const next = { active: null, fields: get().fields };
+    set(next);
+    save(next);
+  },
+}));
+
+/** The signed-in role's id and answers, for requests to the Laya service. */
+export function currentProfile(): { id: string; fields: ProfileFields } | null {
+  const { active, fields } = useProfile.getState();
+  return active ? { id: active, fields: fields[active] ?? {} } : null;
+}

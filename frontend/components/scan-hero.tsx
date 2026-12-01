@@ -7,6 +7,7 @@ import { LocationLine } from "@/components/location-line";
 import { OpenPacketLink } from "@/components/packet";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import { SCAN_SWEEP_MS, useAnalysis, type SiteGroup } from "@/hooks/use-analysis";
+import { useProfile } from "@/hooks/use-profile";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +62,9 @@ const LIKELY_BY_KIND: Record<string, MessageKey> = {
   "Radio stations": "likely.station",
   "Ham radio": "likely.ham",
   "Mystery signals": "likely.mystery",
+  "Ships & boats": "likely.ship",
+  "Satellite links": "likely.satellite",
+  "Distress beacons": "likely.beacon",
 };
 
 function likelyKey(signal: SceneSignal): MessageKey {
@@ -127,13 +131,15 @@ export const ScanHero: FC<{
   const { t } = useT();
   // Picked in Demo controls (Library, or Shift+D); the Scan page itself shows no picker.
   const sceneName = useAnalysis((s) => s.scene);
+  const profile = useProfile((s) => s.active);
   const [scene, setScene] = useState<Scene | null>(null);
   const reduced = useReducedMotion();
   const elapsed = useElapsed(scanning && !reduced);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/pipeline/scene?name=${encodeURIComponent(sceneName)}`)
+    const query = new URLSearchParams({ name: sceneName, ...(profile ? { profile } : {}) });
+    fetch(`/api/pipeline/scene?${query}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data?.signals) setScene(data);
@@ -142,7 +148,7 @@ export const ScanHero: FC<{
     return () => {
       cancelled = true;
     };
-  }, [sceneName]);
+  }, [sceneName, profile]);
 
   const signals = scene?.signals ?? [];
   const firstPassDone = reduced || elapsed >= SWEEP_MS;

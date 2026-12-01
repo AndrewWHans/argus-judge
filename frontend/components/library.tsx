@@ -3,6 +3,8 @@
 import { DemoControlsSection } from "@/components/demo-controls";
 import { Button } from "@/components/ui/button";
 import { useAnalysis, type AnalysisSummary } from "@/hooks/use-analysis";
+import { useProfile } from "@/hooks/use-profile";
+import { useT } from "@/lib/i18n";
 import { inspectFile, MAX_FILE_BYTES, type FileCheck, type LayaRole } from "@/lib/laya-files";
 import { cn } from "@/lib/utils";
 import {
@@ -12,6 +14,7 @@ import {
   FileTextIcon,
   LoaderIcon,
   SearchIcon,
+  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -26,6 +29,36 @@ type LibraryFile = {
   /** What the file turned out to hold; null while it is being read. */
   check: FileCheck | null;
 };
+
+/** Who is signed in, and the way back to the sign-in page. */
+function RoleSwitch() {
+  const { t } = useT();
+  const active = useProfile((s) => s.active);
+  const profiles = useProfile((s) => s.profiles);
+  const load = useProfile((s) => s.load);
+  const switchRole = useProfile((s) => s.switchRole);
+  useEffect(() => {
+    if (!profiles) void load();
+  }, [profiles, load]);
+  const label = profiles?.find((profile) => profile.id === active)?.label ?? active;
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-xs">
+      {label && (
+        <span className="text-muted-foreground flex min-w-0 items-center gap-1" lang="en">
+          <UserRoundIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="truncate">{label}</span>
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={switchRole}
+        className="shrink-0 text-blue-400 underline-offset-2 hover:underline"
+      >
+        {t("role.switch")}
+      </button>
+    </div>
+  );
+}
 
 type LibraryId = LayaRole;
 type Kind = "pdf" | "json" | "docs" | "data" | "other";
@@ -299,7 +332,10 @@ export function Library() {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <h2 className="shrink-0 px-1 text-base font-semibold tracking-tight">Library</h2>
+      <div className="flex shrink-0 items-center justify-between gap-3 px-1">
+        <h2 className="text-base font-semibold tracking-tight">Library</h2>
+        <RoleSwitch />
+      </div>
 
       <label className="relative block shrink-0">
         <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />

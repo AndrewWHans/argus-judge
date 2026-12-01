@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import { useStreamRuntime } from "@assistant-ui/react-langchain";
 
@@ -7,10 +8,16 @@ import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { DemoBadge, DemoControlsShortcut } from "@/components/demo-controls";
 import { LanguageMenu, LanguageSync } from "@/components/language-menu";
 import { Library } from "@/components/library";
+import { SignIn } from "@/components/sign-in";
+import { useProfile } from "@/hooks/use-profile";
 import { useT } from "@/lib/i18n";
 
 export function Assistant() {
   const { t } = useT();
+  const restored = useProfile((s) => s.restored);
+  const signedIn = useProfile((s) => s.active !== null);
+  const restoreProfile = useProfile((s) => s.restore);
+  useEffect(() => restoreProfile(), [restoreProfile]);
   const apiUrl =
     process.env.NEXT_PUBLIC_LANGGRAPH_API_URL || "http://localhost:2024";
 
@@ -25,6 +32,10 @@ export function Assistant() {
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
+      {/* The sign-in page comes first; nothing shows until the saved choice is read. */}
+      {!restored ? null : !signedIn ? (
+        <SignIn />
+      ) : (
       <div className="relative flex h-full min-h-0 flex-col md:flex-row">
         <Library />
         <div className="min-h-0 min-w-0 flex-1">
@@ -41,6 +52,7 @@ export function Assistant() {
           </p>
         </div>
       </div>
+      )}
       <LanguageSync />
       <DemoControlsShortcut />
       {/* Fixed to the bottom-right corner, on every screen. */}

@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 
+import { currentProfile } from "@/hooks/use-profile";
 import type { LayaRole } from "@/lib/laya-files";
 
 export type SiteGroup = "needs_review" | "unknown" | "expected";
@@ -68,6 +69,8 @@ export type AnalysisSummary = {
     site: { name: string; latitude?: number; longitude?: number; radius_km?: number; frequency_list?: string };
     versions: { band_table: string; site_profile: string; model: string };
   } | null;
+  /** The role the site check used (user_profiles.json id); null for a run without one. */
+  profile?: string | null;
 };
 
 export type AnalysisError = { message: string; field: LayaRole | null };
@@ -129,7 +132,8 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
       const res = await fetch(`/api/pipeline/${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(await makeBody()),
+        // The signed-in role changes what the site check expects (a ship hears marine bands).
+        body: JSON.stringify({ ...(await makeBody()), profile: currentProfile()?.id ?? null }),
       });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.summary) {

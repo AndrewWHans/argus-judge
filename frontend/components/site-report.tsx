@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type FC, type ReactNode } from "react";
-import { CircleHelpIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { ChevronDownIcon, CircleHelpIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 
 import type { SiteGroup, SiteReport as SiteReportData } from "@/hooks/use-analysis";
 import { LocationLine } from "@/components/location-line";
+import { ReviewCard } from "@/components/review-card";
 import { translateKind, translateTitle, useT, type MessageKey } from "@/lib/i18n";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import { cn } from "@/lib/utils";
@@ -69,10 +70,13 @@ export const SiteReport: FC<{
   /** The sensor's location from the site profile, shown above the verdict. */
   location?: SensorLocation | null;
   actions?: ReactNode;
-}> = ({ report, location, actions }) => {
+  /** Flagged signals open a review card (what to do, who to call). Off for an opened packet. */
+  reviewable?: boolean;
+}> = ({ report, location, actions, reviewable = false }) => {
   const { t, language } = useT();
   const [openKind, setOpenKind] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [openReview, setOpenReview] = useState<string | null>(null);
   const verdict = VERDICT_STYLE[report.verdict];
   const { headline, explain, explainInEnglish } = verdictText(report, t);
   const inKind = openKind ? report.signals.filter((item) => item.kind === openKind) : [];
@@ -178,24 +182,56 @@ export const SiteReport: FC<{
                 <p className="text-muted-foreground mb-2 text-xs italic">{t("report.detailsInEnglish")}</p>
               )}
               <ul className="flex flex-col gap-2">
-                {shown.map((item) => (
-                  <li key={item.id} className="bg-muted/40 rounded-lg px-3 py-2.5">
-                    <p className="flex flex-wrap items-center gap-x-2 text-sm">
+                {shown.map((item) => {
+                  const canReview = reviewable && item.group !== "expected";
+                  const reviewOpen = canReview && openReview === item.id;
+                  const reviewId = `review-${item.id}`;
+                  const heading = (
+                    <>
                       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", GROUP_STYLE[item.group].dot)} />
                       <span className="font-medium">{translateTitle(item.title, language)}</span>
                       <span className={cn("text-xs", GROUP_STYLE[item.group].text)}>{label(item.group)}</span>
                       {item.protected && <span className="text-xs text-sky-300">{t("report.safety")}</span>}
                       <span className="text-muted-foreground ms-auto text-xs">{t("report.signal", { id: item.id })}</span>
-                    </p>
-                    <p lang="en" className="text-muted-foreground mt-1 text-xs leading-relaxed">
-                      {item.reason}
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed">
-                      <span className="text-muted-foreground">{t("report.next")}</span>
-                      <span lang="en">{item.check_next}</span>
-                    </p>
-                  </li>
-                ))}
+                    </>
+                  );
+                  return (
+                    <li key={item.id} className="bg-muted/40 rounded-lg px-3 py-2.5">
+                      {canReview ? (
+                        <button
+                          type="button"
+                          aria-expanded={reviewOpen}
+                          aria-controls={reviewId}
+                          onClick={() => setOpenReview(reviewOpen ? null : item.id)}
+                          className="focus-visible:ring-ring/50 -mx-1 flex w-[calc(100%+0.5rem)] flex-wrap items-center gap-x-2 rounded-md px-1 text-start text-sm outline-none focus-visible:ring-2"
+                        >
+                          {heading}
+                          <span className="text-foreground flex basis-full items-center gap-1 pt-1.5 text-xs font-medium">
+                            {reviewOpen ? t("review.close") : t("review.open")}
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn("size-3.5 transition-transform motion-reduce:transition-none", reviewOpen && "rotate-180")}
+                            />
+                          </span>
+                        </button>
+                      ) : (
+                        <p className="flex flex-wrap items-center gap-x-2 text-sm">{heading}</p>
+                      )}
+                      <p lang="en" className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                        {item.reason}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed">
+                        <span className="text-muted-foreground">{t("report.next")}</span>
+                        <span lang="en">{item.check_next}</span>
+                      </p>
+                      {reviewOpen && (
+                        <div className="mt-3">
+                          <ReviewCard signalId={item.id} id={reviewId} />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
               {hidden > 0 && (
                 <button

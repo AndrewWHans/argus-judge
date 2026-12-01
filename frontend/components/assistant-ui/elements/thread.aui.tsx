@@ -436,6 +436,7 @@ const ThreadWelcome: FC = () => {
           report={report}
           location={locationFromSummary(summary)}
           actions={<PacketExport summary={summary} />}
+          reviewable
         />
         <p className="text-muted-foreground mt-5 text-sm">
           {t("report.ask", { n: summary.observations })}
