@@ -16,7 +16,7 @@ Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one
 
 ## What it does
 
-**Live (the app).** Press **Listen**. Argus visits 12 everyday frequencies in turn with a HackRF (receive only) and shows, for each one, what it hears over the last few passes. Alerts come first: something on GPS or a restricted band, a wide signal that never stops in a shared band (possible jamming), or an unknown signal that keeps coming back. Each alert says why it stands out and what to check next, never "hostile". **Replay** plays saved recordings instead of the radio. The chat answers questions such as "Is anything unusual?" from what was heard. See [frontend/README.md](frontend/README.md).
+**Live (the app).** The signal monitor shows the receiver, a spectrum and waterfall of 12 everyday frequencies, and what each one hears over the last few passes. Press **Listen**, and Argus visits them in turn with a HackRF (receive only). Alerts come first: something on GPS or a restricted band, a wide signal that never stops in a shared band (possible jamming), or an unknown signal that keeps coming back. Each alert says why it stands out and what to check next, never "hostile". **Replay** plays saved recordings instead of the radio. The chat answers questions such as "Is anything unusual?" from what was heard. See [frontend/README.md](frontend/README.md).
 
 **From a file (API and command line).**
 
@@ -108,6 +108,8 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `POST /reclassify` | Takes `{"count"?, "remaining"?}` and runs Laya again on the files from the last `/classify`. `remaining` starts after the current result; a `count` is how many rows, from the start unless `remaining` is set |
 | `POST /live/start` | Takes `{"source": "radio"}` (the HackRF) or `{"source": "replay"}` (saved recordings in `ARGUS_REPLAY_DIR`) and starts listening. Refused while already listening. Receive only |
 | `POST /live/stop` | Stops listening |
+| `GET /live/device?source=radio` | The HackRF (serial, firmware, sample rate, gain) or why it cannot be found; `source=replay` describes the saved recordings. While listening, the device in use |
+| `GET /live/history` | The last 80 spectra per stop, newest first, for the waterfall |
 | `GET /live` | What has been heard: per frequency, the spectrum, the latest signals and the labels over the last 5 passes, plus the alerts (`pipeline/live_alerts.py`). Each result also becomes the current result for the chat |
 | `GET /context` | The current result as the text the chat model answers from, and whether a run is in progress |
 | `DELETE /context` | Forgets the current result and the stored files |

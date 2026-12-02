@@ -1,4 +1,4 @@
-The Argus app: one screen that listens with a HackRF, says in plain words what is on the air, raises an alert the moment something needs a look, and lets a local chat model explain it all. It is a Next.js UI on [assistant-ui](https://github.com/assistant-ui/assistant-ui), with a small LangGraph agent (`backend/agent.ts`) on Ollama.
+The Argus app: a signal monitor that listens with a HackRF, shows what is on the air as it is captured, flags the most immediate danger, shows the receiver, and opens a local chat that explains it all. It is a Next.js UI on [assistant-ui](https://github.com/assistant-ui/assistant-ui), with a small LangGraph agent (`backend/agent.ts`) on Ollama.
 
 ## Getting started
 
@@ -30,37 +30,47 @@ The Argus app: one screen that listens with a HackRF, says in plain words what i
 
    - `localhost:3000`: the app
    - `localhost:2024`: the LangGraph agent
-   - `localhost:8000`: the Argus service (`pipeline/server.py`)
+   - `localhost:8000`: the Argus service (`pipeline/## Using it
 
-## Using it
+The page is the **signal monitor**:
 
-1. Choose **Radio** (the HackRF) or **Replay** (saved recordings) at the top right. Replay shows a "Replay · saved recordings" badge, so it is never mistaken for live radio.
-2. Press **Listen**. Argus visits 12 frequencies in turn (FM, 433 and 915 MHz, cellular, Bluetooth advertising, Wi-Fi at 2.4 and 5 GHz), about one pass every 3 to 4 seconds. Receive only.
-3. Read the screen from the top:
-   - **Alerts** come first. "Nothing unusual so far" means none. Each alert gives the time it was first detected, the frequency, why it stands out, and what to check next. **Ask** sends it to the chat. An alert that has not been seen for 5 passes is shown as cleared.
-   - **What each frequency hears** lists every frequency, its spectrum, and the label heard most over the last 5 passes (for example "Wi-Fi 4/5"). A green dot marks a steady label, one heard in most passes. Under it is how sure the model was, and "rule: …" when the hand-written reference check agrees on a type.
-   - **The chat** answers only from what Argus has heard. The answers are grounded in the summary built by `pipeline/live_context.py`.
-4. **Show example alert** (or **Shift+A**) adds a made-up alert, labelled "Example · simulated, not from the radio", to show what an alert looks like. It stays in the browser: the chat never sees it.
+1. **Header.** Choose **Radio** (the HackRF) or **Replay** (saved recordings), then press **Listen**. The status shows "Listening" or "Replaying" and how long it has run. **Chat** opens the chat.
+2. **Banner.** The first critical alert not yet acknowledged, with its frequency, how long ago it started, and why it matters. **Acknowledge** hides it from the banner but keeps it in the list; **Ask Argus** opens the chat with the question.
+3. **Tiles.** Listening time, rounds (one round is a visit to all 12 frequencies), how many kinds of signal were heard, and alerts.
+4. **Spectrum.** All 12 stops side by side, each a 20 MHz slice. It shows the latest trace, a dashed max hold (**Reset hold** clears it), the noise line at 0 dB, a tick per signal heard, and a red shade on slices with an active alert. The stop being recorded has a blue outline. Hover reads out the stop, the frequency and the level. Click a slice (or a row below) to zoom into it; **← All stops** goes back.
+5. **Waterfall.** One row per round, newest on top, under the same axis. A round takes about 3.5 s on replay and about 13 s on the radio, because the HackRF restarts at every frequency. The service keeps the last 80 rounds, so a reloaded page starts with them.
+6. **What each frequency hears.** The label heard most over the last 5 rounds (for example "Wi-Fi 4/5"; a green dot when it is steady), how sure the model was, and the hand-written rule's reference.
+7. **Receiver.** The HackRF's serial, firmware, sample rate and gain, or why it cannot be found ("No HackRF found. Check the USB cable"). It is probed every 5 s while idle and never while listening. On replay it shows the folder and how many recordings it holds.
+8. **Alerts.** Every alert, critical first. **Show example alert** (or **Shift+A**) adds a made-up one, labelled "Example · simulated", to show what an alert looks like. It stays in the browser: the chat never sees it.
+9. **Chat.** A panel on the right; the capture keeps running underneath. The expand button makes it full screen, and Esc closes it. The conversation is kept while it is closed. It answers only from what Argus has heard (`pipeline/live_context.py`).
 
-Alert rules live in `pipeline/live_alerts.py`. An alert never says "hostile": the classifier names a signal type and cannot judge intent.
+The alert rules live in `pipeline/live_alerts.py`. An alert never says "hostile": the classifier names a signal type and cannot judge intent.
 
 ## Layout
 
 ```
-app/assistant.tsx          the screen: header, alerts and stops on the left, chat on the right
-app/globals.css            design-system colours (dark slate; hue only for live, selection and alerts)
-app/api/pipeline/          proxy to the Argus service
-app/api/[..._path]/        proxy to the LangGraph server
-backend/agent.ts           the chat agent: reads GET /context on every turn
-components/live-header.tsx Listen / Stop, Radio / Replay, status
-components/alert-feed.tsx  alerts, the example alert, Ask
-components/stop-list.tsx   one row per frequency with its spectrum and label
-hooks/use-live.ts          polls GET /live (every 0.75 s while listening) and starts and stops listening
-lib/signals.ts             types, plain names ("wifi" -> "Wi-Fi") and formatting (tests next to it)
-lib/example-alert.ts       the made-up demo alert
+app/page.tsx                          the monitor
+app/globals.css                       design-system colours (dark slate; hue only for live, selection, warning and critical)
+app/api/pipeline/                     proxy to the Argus service
+app/api/[..._path]/                   proxy to the LangGraph server
+backend/agent.ts                      the chat agent: reads GET /context on every turn
+components/monitor/monitor.tsx        page layout, header, polling
+components/monitor/spectrum-panorama.tsx  the 12-slice spectrum, hover, zoom
+components/monitor/waterfall.tsx      canvas waterfall from the per-stop history
+components/monitor/alerts.tsx         banner, list, Shift+A example
+components/monitor/device-card.tsx    the receiver
+components/monitor/capture-stats.tsx  the four tiles
+components/stop-list.tsx              what each frequency hears
+components/chat-panel.tsx             chat runtime, side panel, useAsk()
+hooks/use-live.ts                     polls GET /live; hold, history, zoom, acknowledgements, device
+hooks/use-chat-panel.ts               open / expanded
+lib/panorama.ts                       slice and frequency <-> pixel mapping (tested)
+lib/signals.ts                        types, plain names, formatting (tested)
 ```
 
 `npm test` runs `lib/*.test.ts`. `npx oxlint` is what CI runs.
+
+at CI runs.
 
 ## Deployment security
 
