@@ -40,6 +40,9 @@ JAMMING_PASSES = 3
 SHARED_BANDS = {"ism_433", "ism_915", "ism_2400", "unii_5ghz", "ism_5800"}
 #: Site-check titles that are not raised live (see the module docstring).
 QUIET_SITE_TITLES = {"Possible drone"}
+#: How urgent each rule is. Critical alerts take the banner at the top of the page.
+SEVERITY = {"site": "critical", "jamming": "critical", "unknown": "warning"}
+SEVERITY_RANK = {"critical": 0, "warning": 1}
 
 JAMMING_TITLE = "Possible jamming"
 JAMMING_REASON = "A wide signal is covering this whole band all the time, which shared bands normally do not see."
@@ -97,6 +100,7 @@ class AlertTracker:
                 alert = {
                     "id": key,
                     "kind": kind,
+                    "severity": SEVERITY[kind],
                     "title": title,
                     "reason": reason,
                     "check_next": check_next,
@@ -151,8 +155,8 @@ class AlertTracker:
         return burst.get("class") == "unknown" and burst.get("triage", {}).get("triage") != EXPECTED
 
     def alerts(self):
-        """Every alert, active ones first, newest first within each group."""
+        """Every alert: active first, then critical before warning, then newest first."""
         public = [{k: v for k, v in alert.items() if not k.startswith("_")} for alert in self._alerts.values()]
         public.sort(key=lambda alert: alert["first_seen"], reverse=True)
-        public.sort(key=lambda alert: not alert["active"])
+        public.sort(key=lambda alert: (not alert["active"], SEVERITY_RANK[alert["severity"]]))
         return public

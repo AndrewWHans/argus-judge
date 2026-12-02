@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from pipeline import analysis, checkpoint
 from pipeline.context import build_context, build_summary
 from pipeline.live_context import build_live_context, build_live_summary
+from pipeline import live_session
 from pipeline.live_session import LiveSession
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
 from pipeline.lookup import check_all, load_site, provenance
@@ -131,6 +132,26 @@ def context():
 def live():
     """What the radio has heard so far: each stop, the labels over recent passes, and the alerts."""
     return _live.snapshot()
+
+
+_device_cache = {"at": 0.0, "source": None, "device": None}
+DEVICE_CACHE_S = 5.0
+
+
+@app.get("/live/device")
+def live_device(source: str = "radio"):
+    """What would listen: the HackRF (serial, firmware, or why it cannot be found) or the saved recordings.
+
+    While listening, the device the session started with: the radio cannot be probed while in use."""
+    snapshot = _live.snapshot()
+    if snapshot["listening"] and snapshot["device"]:
+        return snapshot["device"]
+    now = time.monotonic()
+    if _device_cache["source"] == source and now - _device_cache["at"] < DEVICE_CACHE_S:
+        return _device_cache["device"]
+    device = live_session.replay_device() if source == "replay" else live_session.probe_radio()
+    _device_cache.update(at=now, source=source, device=device)
+    return device
 
 
 @app.post("/live/start")

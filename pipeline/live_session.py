@@ -32,6 +32,8 @@ SOURCES = ("radio", "replay")
 STEADY_SHARE = 0.5
 #: Classes that are not worth listing as "heard".
 NOT_HEARD = {"unknown", "noise", ""}
+#: Spectrum columns per stop: enough for the panorama chart, small enough to poll.
+SPECTRUM_BINS = 256
 
 
 def replay_dir():
@@ -47,12 +49,49 @@ class Rig:
     stops: list  # objects with .name and .frequency_hz
     step: Callable  # stop -> {"band", "spectrum_db", "peak_db", "bursts", "hidden"}
     describe: str = ""
+    device: dict | None = None  # what is listening, for the device card
+
+
+def _mod_classifier():
+    if str(MOD_DIR) not in sys.path:
+        sys.path.insert(0, str(MOD_DIR))
+
+
+def probe_radio():
+    """The HackRF plugged into this computer, or why there is none. Never call it while listening:
+    `hackrf_info` cannot open a board that `hackrf_transfer` holds."""
+    _mod_classifier()
+    from ui import hackrf  # noqa: PLC0415
+
+    try:
+        board = hackrf.check()
+    except hackrf.HackRFError as exc:
+        return {"kind": "radio", "name": "HackRF One", "connected": False, "error": str(exc)}
+    return {
+        "kind": "radio",
+        "name": "HackRF One",
+        "connected": True,
+        "serial": board.serial,
+        "firmware": board.firmware,
+        "link": "USB",
+        "sample_rate_hz": hackrf.SAMPLE_RATE_HZ,
+        "lna_db": hackrf.LNA_DB,
+        "vga_db": hackrf.VGA_DB,
+        "amp": False,
+        "receive_only": True,
+    }
+
+
+def replay_device(folder=None):
+    folder = Path(folder or replay_dir())
+    count = len(list(folder.glob("*.sigmf-meta"))) if folder.is_dir() else 0
+    return {"kind": "replay", "name": "Saved recordings", "connected": count > 0, "folder": folder.name,
+            "recordings": count, "error": None if count else f"No saved recordings in {folder}."}
 
 
 def radio_rig(source):
     """The HackRF (or saved recordings) with the RadioHound classifier, from mod-classifier/ui."""
-    if str(MOD_DIR) not in sys.path:
-        sys.path.insert(0, str(MOD_DIR))
+    _mod_classifier()
     from ui import live  # noqa: PLC0415  (heavy; only when listening)
 
     classifier = live.RadioHoundClassifier()
@@ -66,22 +105,31 @@ def radio_rig(source):
         stops = [live.Stop(names.get(stop.frequency_hz, f"{stop.frequency_hz / 1e6:.1f} MHz"), stop.frequency_hz)
                  for stop in reader.stops()]
         describe = f"saved recordings in {folder.name}"
+        device = replay_device(folder)
     else:
+        device = probe_radio()
+        if not device["connected"]:
+            raise ValueError(device["error"])
         reader = live.HackRFSource()
         stops = list(live.PRESETS)
         describe = "the HackRF"
 
     def step(stop):
-        result = live.tidy(live.process(stop, reader.read(stop.frequency_hz), classifier), spurs=spurs)
+        recording = reader.read(stop.frequency_hz)
+        result = live.tidy(live.process(stop, recording, classifier), spurs=spurs)
+        levels = live.spectrum(recording.iq, bins=SPECTRUM_BINS)
         return {
             "band": result.band,
-            "spectrum_db": [round(float(level), 1) for level in result.spectrum_db],
+            "span_hz": recording.sample_rate_hz,
+            "spectrum_db": [round(float(level), 1) for level in levels],
             "peak_db": round(result.peak_db, 1),
             "bursts": result.bursts,
             "hidden": result.hidden,
         }
 
-    return Rig(stops, step, describe)
+    device["stops"] = len(stops)
+    device["span_hz"] = 20e6
+    return Rig(stops, step, describe, device)
 
 
 def _signal(burst):
@@ -122,6 +170,9 @@ class LiveSession:
         self.order = []
         self.seen = defaultdict(lambda: deque(maxlen=WINDOW))  # name -> [{class: confidence}]
         self.tracker = None
+        self.plan = []  # every stop in order: {name, frequency_hz}
+        self.current = None  # the stop being recorded now
+        self.device = None
 
     @property
     def listening(self):
@@ -141,6 +192,8 @@ class LiveSession:
             self.tracker = tracker
             self.started_at = self.clock()
             self.order = [stop.name for stop in rig.stops]
+            self.plan = [{"name": stop.name, "frequency_hz": stop.frequency_hz} for stop in rig.stops]
+            self.device = rig.device
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, args=(rig,), name="argus-live", daemon=True)
             self._thread.start()
@@ -159,6 +212,8 @@ class LiveSession:
                 for stop in rig.stops:
                     if self._stop.is_set():
                         return
+                    with self._lock:
+                        self.current = stop.name
                     self._record(stop, rig.step(stop))
                 with self._lock:
                     self.passes += 1
@@ -184,6 +239,7 @@ class LiveSession:
                 "frequency_hz": stop.frequency_hz,
                 "band": result.get("band", ""),
                 "spectrum_db": list(result.get("spectrum_db") or []),
+                "span_hz": result.get("span_hz", 20e6),
                 "peak_db": result.get("peak_db", 0.0),
                 "hidden": result.get("hidden", 0),
                 "updated_at": self.clock(),
@@ -227,6 +283,9 @@ class LiveSession:
                 "error": self.error,
                 "stops": stops,
                 "pending": [name for name in self.order if name not in self.stops],
+                "plan": list(self.plan),
+                "current": self.current if self.listening and not self._stop.is_set() else None,
+                "device": self.device,
                 "alerts": self.tracker.alerts() if self.tracker else [],
             }
 

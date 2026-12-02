@@ -101,3 +101,14 @@ def test_nearby_detections_share_one_alert():
     for freq in (433.5e6, 434.1e6, 433.6e6, 434.2e6, 433.5e6):
         t.observe("433 MHz sensors", 433.92e6, "ism_433", [burst(freq, width=2e6, cls="unknown")])
     assert len(t.alerts()) == 1
+
+
+def test_each_rule_has_a_severity():
+    t = tracker()
+    t.observe("GPS", 1575.42e6, "gnss_l1", [burst(1575.42e6, width=2e6)])
+    odd = [burst(433.5e6, width=2e6, cls="unknown")]
+    for _ in range(UNKNOWN_PASSES):
+        t.observe("433 MHz sensors", 433.92e6, "ism_433", odd)
+    by_kind = {a["kind"]: a["severity"] for a in t.alerts()}
+    assert by_kind == {"site": "critical", "unknown": "warning"}
+    assert t.alerts()[0]["severity"] == "critical"

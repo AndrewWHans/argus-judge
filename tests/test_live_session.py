@@ -148,3 +148,31 @@ def test_live_start_with_bad_source_is_a_400(client):
     response = client.post("/live/start", json={"source": "satellite"})
     assert response.status_code == 400
     assert "satellite" in response.json()["error"]
+
+
+def test_snapshot_lists_the_plan_and_device():
+    factory, _ = fake_rig()
+    live = session(lambda source: Rig(STOPS, factory(source).step, "fake", {"kind": "replay", "name": "x"}))
+    live.start("replay")
+    assert wait_for(lambda: live.snapshot()["passes"] >= 1)
+    snap = live.stop()
+    assert [p["name"] for p in snap["plan"]] == ["FM radio", "Wi-Fi ch 6"]
+    assert snap["device"] == {"kind": "replay", "name": "x"}
+    assert snap["current"] is None
+
+
+def test_device_route_probes_only_when_idle(client, monkeypatch):
+    calls = []
+
+    def fake_probe():
+        calls.append(1)
+        return {"kind": "radio", "name": "HackRF One", "connected": False, "error": "No HackRF found."}
+
+    monkeypatch.setattr(server.live_session, "probe_radio", fake_probe)
+    monkeypatch.setattr(server, "_device_cache", {"at": 0.0, "source": None, "device": None})
+    device = client.get("/live/device").json()
+    assert device["connected"] is False and "No HackRF" in device["error"]
+    client.get("/live/device")
+    assert len(calls) == 1  # cached
+    replay = client.get("/live/device", params={"source": "replay"}).json()
+    assert replay["kind"] == "replay"
