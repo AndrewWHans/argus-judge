@@ -34,6 +34,8 @@ STEADY_SHARE = 0.5
 NOT_HEARD = {"unknown", "noise", ""}
 #: Spectrum columns per stop: enough for the panorama chart, small enough to poll.
 SPECTRUM_BINS = 256
+#: Spectra kept per stop for the waterfall (one per pass, about 3.5 s each).
+HISTORY_ROWS = 80
 
 
 def replay_dir():
@@ -170,6 +172,7 @@ class LiveSession:
         self.order = []
         self.seen = defaultdict(lambda: deque(maxlen=WINDOW))  # name -> [{class: confidence}]
         self.tracker = None
+        self.history = defaultdict(lambda: deque(maxlen=HISTORY_ROWS))  # name -> recent spectra, newest last
         self.plan = []  # every stop in order: {name, frequency_hz}
         self.current = None  # the stop being recorded now
         self.device = None
@@ -234,6 +237,9 @@ class LiveSession:
                 if name not in NOT_HEARD:
                     best[name] = max(best.get(name, 0.0), float(burst.get("confidence") or 0))
             self.seen[stop.name].append(best)
+            levels = result.get("spectrum_db") or []
+            if levels:
+                self.history[stop.name].append([round(float(level)) for level in levels])
             self.stops[stop.name] = {
                 "name": stop.name,
                 "frequency_hz": stop.frequency_hz,
@@ -288,6 +294,11 @@ class LiveSession:
                 "device": self.device,
                 "alerts": self.tracker.alerts() if self.tracker else [],
             }
+
+    def waterfall(self):
+        """Recent spectra per stop, newest first, whole dB: the waterfall a page opened mid-session starts from."""
+        with self._lock:
+            return {name: list(reversed(rows)) for name, rows in self.history.items()}
 
     def _notify(self):
         if self.on_update is not None:

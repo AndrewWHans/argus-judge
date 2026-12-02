@@ -159,6 +159,8 @@ def test_snapshot_lists_the_plan_and_device():
     assert [p["name"] for p in snap["plan"]] == ["FM radio", "Wi-Fi ch 6"]
     assert snap["device"] == {"kind": "replay", "name": "x"}
     assert snap["current"] is None
+    history = live.waterfall()
+    assert len(history["FM radio"][0]) == 64 and isinstance(history["FM radio"][0][0], int)
 
 
 def test_device_route_probes_only_when_idle(client, monkeypatch):

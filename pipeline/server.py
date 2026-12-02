@@ -134,6 +134,12 @@ def live():
     return _live.snapshot()
 
 
+@app.get("/live/history")
+def live_history():
+    """Recent spectra per stop, newest first (one per pass), for the waterfall."""
+    return _live.waterfall()
+
+
 _device_cache = {"at": 0.0, "source": None, "device": None}
 DEVICE_CACHE_S = 5.0
 
