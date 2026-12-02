@@ -201,8 +201,9 @@ def test_radiohound_rows_are_labelled_for_display(monkeypatch):
         {"label": "unknown", "label_guess": "wifi", "confidence": 0.41, "modulation": "unknown"},
         {"label": "noise", "label_guess": "noise", "confidence": 0.9, "modulation": "unknown"},
     ]
-    from pipeline import signal_classifier, signal_features
+    from pipeline import signal_classifier, signal_features, signal_rules
 
+    monkeypatch.setattr(signal_rules, "WIFI_RULE_ENABLED", True)  # off in use; the plumbing is tested here
     classifier = live.RadioHoundClassifier.__new__(live.RadioHoundClassifier)
     classifier._module, classifier.model = signal_classifier, None
     monkeypatch.setattr(signal_features, "capture_features", lambda *args, **kwargs: found)
