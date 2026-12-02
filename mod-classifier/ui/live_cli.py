@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import signal
 import sys
 import time
 from datetime import datetime, timezone
@@ -244,9 +245,15 @@ def find_spurs(stops, source, path: Path, console: Console, passes: int = SPUR_P
     return 0
 
 
+def _stop_on_term(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     console = Console()
+    # `kill` or scripts/record.sh stopping it: end cleanly, like Ctrl+C.
+    signal.signal(signal.SIGTERM, _stop_on_term)
     try:
         if args.replay:
             source = live.ReplaySource(args.replay)
