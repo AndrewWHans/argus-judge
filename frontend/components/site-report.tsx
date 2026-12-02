@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FC, type ReactNode } from "react";
-import { CheckIcon, ChevronDownIcon, CompassIcon, MapPinIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CompassIcon, MapPinIcon } from "lucide-react";
 
-import type { SiteGroup, SiteReport as SiteReportData } from "@/hooks/use-analysis";
+import type { SiteGroup, SiteReport as SiteReportData } from "@/lib/report-types";
 import { FrequencyStrip } from "@/components/frequency-strip";
 import { LocationLine } from "@/components/location-line";
 import { ReviewCard } from "@/components/review-card";
@@ -189,7 +189,7 @@ const RowView: FC<{ row: RiskRow; open: boolean; onToggle?: () => void; threat?:
 };
 
 /** The scan's steps in one line, plus the full scan log on demand. */
-const ScanStrip: FC<{ risk: RiskSummary; onReplay?: () => void }> = ({ risk, onReplay }) => {
+const ScanStrip: FC<{ risk: RiskSummary }> = ({ risk }) => {
   const { t, language } = useT();
   const [showLog, setShowLog] = useState(false);
   const steps = [
@@ -209,16 +209,6 @@ const ScanStrip: FC<{ risk: RiskSummary; onReplay?: () => void }> = ({ risk, onR
             </li>
           ))}
         </ul>
-        {onReplay && (
-          <button
-            type="button"
-            onClick={onReplay}
-            className="text-foreground ms-auto flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline"
-          >
-            <RotateCcwIcon aria-hidden className="size-3.5" />
-            {t("strip.replay")}
-          </button>
-        )}
       </div>
       <button
         type="button"
@@ -249,9 +239,8 @@ const RiskReport: FC<{
   report: SiteReportData;
   risk: RiskSummary;
   reviewable: boolean;
-  onReplay?: () => void;
   direction?: DirectionSummary | null;
-}> = ({ report, risk, reviewable, onReplay, direction }) => {
+}> = ({ report, risk, reviewable, direction }) => {
   const { t, language } = useT();
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [openList, setOpenList] = useState<"log" | "normal" | null>(null);
@@ -383,7 +372,7 @@ const RiskReport: FC<{
         </div>
       </section>
 
-      <ScanStrip risk={risk} onReplay={onReplay} />
+      <ScanStrip risk={risk} />
     </>
   );
 };
@@ -502,11 +491,9 @@ export const SiteReport: FC<{
   actions?: ReactNode;
   /** Act now and Check soon rows open their full next steps. Off for an opened packet. */
   reviewable?: boolean;
-  /** Play the scan view again (live results only). */
-  onReplay?: () => void;
   /** The simulated direction (GET /direction), added to drone rows; never for an opened packet. */
   direction?: DirectionSummary | null;
-}> = ({ report, location, actions, reviewable = false, onReplay, direction }) => {
+}> = ({ report, location, actions, reviewable = false, direction }) => {
   const { t } = useT();
   const risk = report.risk ?? null;
 
@@ -518,7 +505,7 @@ export const SiteReport: FC<{
       {location && <LocationLine location={location} gpsInterference={hasGpsInterference(report.signals)} />}
       {risk && <CompactStrip risk={risk} />}
       {risk ? (
-        <RiskReport report={report} risk={risk} reviewable={reviewable} onReplay={onReplay} direction={direction} />
+        <RiskReport report={report} risk={risk} reviewable={reviewable} direction={direction} />
       ) : (
         <p className="text-muted-foreground text-sm">{t("risk.oldPacket")}</p>
       )}

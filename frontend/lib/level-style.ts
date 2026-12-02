@@ -1,6 +1,6 @@
 /**
  * How a signal looks everywhere: its risk level's colour, a plain likely name, and its
- * frequency. Shared by the Scan page, the frequency strip and the report.
+ * frequency. Shared by the frequency strip and the report.
  */
 import type { MessageKey } from "@/lib/i18n";
 import { formatHz } from "@/lib/pipeline-trace";

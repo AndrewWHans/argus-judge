@@ -1,6 +1,6 @@
 # Run locally
 
-This walks a new machine from a fresh clone to a working dashboard: radio observations go to Laya, which assigns each one a signal type, then a local Ollama model answers questions about that result.
+This walks a new machine from a fresh clone to a working dashboard: a HackRF listens, a signal classifier (LightGBM) names each signal it finds, and a local Ollama model answers questions about what was heard.
 
 When it is up you have three processes:
 
@@ -8,9 +8,7 @@ When it is up you have three processes:
 |---|---|
 | Dashboard (Next.js) | http://localhost:3000 |
 | Chat agent (LangGraph) | http://localhost:2024 |
-| Laya service | http://127.0.0.1:8000 |
-
-You can skip the dashboard and run the same classification from the command line. That path is at the end.
+| Argus service | http://127.0.0.1:8000 |
 
 Run every command from the repository root unless a step says otherwise. On Windows, use `.venv\Scripts\activate` instead of `source .venv/bin/activate`.
 
@@ -23,9 +21,11 @@ Install these before the project-specific steps:
 - **Node.js 22** and **npm.** The LangGraph dev server is pinned to Node 22 in `frontend/langgraph.json`. Check with `node --version`.
 - **Ollama.** Install it from [ollama.com](https://ollama.com): the macOS app, `brew install ollama`, or the Linux install script on that site. The Windows installer from the same site works too.
 
-Laya's checkpoint is about 1.6 GiB of weights, plus working memory. It uses CUDA when at least 2 GiB of GPU memory is free, otherwise Apple MPS, otherwise CPU. Laya and the chat model do not both stay on a small GPU: the app unloads one before loading the other.
+- **For the radio:** a HackRF One, with `hackrf_transfer` on `PATH` (the `hackrf` package). Replay needs no radio.
 
-The chat model the app expects is `qwen3:4b-instruct`. The chat uses it to call a tool, so a model without tool calling will not be able to change how many rows Laya classifies. That pull is several gigabytes and the model needs enough RAM or VRAM to load. If this machine cannot hold it, pick one smaller model that supports tool calling and does not spend the reply on a long hidden reasoning trace, pull that instead, and set the same name in both places in the steps below (the shell for the pipeline, and `frontend/.env.local` for the chat).
+The chat model the app expects is `qwen3:4b-instruct`. That pull is several gigabytes and the model needs enough RAM or VRAM to load. If this machine cannot hold it, pick a smaller model that does not spend the reply on a long hidden reasoning trace, pull that instead, and set the same name in both places in the steps below (the shell for the Argus service, and `frontend/.env.local` for the chat).
+
+The signal classifier is small (6 MB, `models/signal-classifier/`), comes with the repository and runs on the CPU.
 
 ## 2. Clone and Python environment
 
@@ -37,7 +37,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-`requirements.txt` installs three packages: `laya` (loads the checkpoint), `fastapi`, and `uvicorn`. Leave the virtual environment active for the Laya and command-line steps. The dashboard starts the Python service with `.venv/bin/python` itself, so that environment has to exist at the repository root even if your shell is not activated.
+`requirements.txt` installs the service (`fastapi`, `uvicorn`) and the classifier (`numpy`, `lightgbm`, `scikit-learn`). The dashboard starts the Python service with `.venv/bin/python` itself, so that environment has to exist at the repository root even if your shell is not activated.
 
 ## 3. Ollama
 
@@ -60,14 +60,14 @@ ollama list
 curl http://127.0.0.1:11434/api/tags
 ```
 
-The pipeline and the dashboard must name the same model. They read it from different places:
+The Argus service and the dashboard must name the same model. They read it from different places:
 
-| Setting | Where the pipeline reads it | Where the dashboard reads it | Default |
+| Setting | Where the Argus service reads it | Where the dashboard reads it | Default |
 |---|---|---|---|
 | Model | `OLLAMA_MODEL` in the shell | `OLLAMA_MODEL` in `frontend/.env.local` | `qwen3:4b-instruct` |
 | Address | `OLLAMA_HOST` in the shell | `OLLAMA_HOST` in `frontend/.env.local` | `http://127.0.0.1:11434` |
 
-Leave both unset to use the defaults. If you pulled a different model, export it before any `python -m pipeline` command, and put the same value in `frontend/.env.local`:
+Leave both unset to use the defaults. If you pulled a different model, export it in the shell that runs `npm run dev`, and put the same value in `frontend/.env.local`:
 
 ```bash
 export OLLAMA_MODEL=your-model-name
@@ -75,51 +75,7 @@ export OLLAMA_MODEL=your-model-name
 
 `qwen3:4b` without `-instruct` reasons at length and runs out of tokens before it answers. Do not use that tag.
 
-## 4. Laya checkpoint
-
-Classification looks for `models/laya-rf-modes/model.safetensors`. That folder is not in git. Without it, a run stops with `FileNotFoundError` and a message naming that path.
-
-Use one of the two options below. Copying is the short path when someone already has the folder. Training builds it on this machine.
-
-### Option A. Copy an existing checkpoint
-
-Copy the whole `laya-rf-modes` folder (about 800 MB) so this file exists:
-
-```text
-models/laya-rf-modes/model.safetensors
-```
-
-The folder sits at the repository root, next to `pipeline/` and `frontend/`. To use a checkpoint that lives somewhere else, or a Hugging Face id, set `LAYA_CHECKPOINT` in the same shell that starts the pipeline (and in the environment of `npm run dev` if you use the dashboard):
-
-```bash
-export LAYA_CHECKPOINT=/path/to/laya-rf-modes
-```
-
-### Option B. Train the checkpoint
-
-Stay at the repository root with the virtual environment active.
-
-Build the training items. This takes a few seconds and should report 6,964 training rows and 774 test rows:
-
-```bash
-python -m finetune.build_dataset
-```
-
-Train. The first run downloads the base checkpoint (about 800 MB) into `models/laya-base`, then writes `models/laya-rf-modes`.
-
-```bash
-python finetune/train.py \
-  --items finetune/out/train_items.pt \
-  --model-dir models/laya-base \
-  --output-dir models/laya-rf-modes \
-  --epochs 3 --micro-batch 8 --grad-accum 1 --no-checkpointing
-```
-
-It should print `Device: mps` on an Apple Silicon Mac (or `cuda` when a NVIDIA GPU has enough free memory) and `Training items: 6564; calibration items: 400`, then a loss line every 100 batches. Expect hours, not minutes. The guide this command comes from is [finetune/README.md](../finetune/README.md), including what the accuracy numbers mean.
-
-If training runs out of memory, rerun with `--micro-batch 4 --grad-accum 2`. If that still fails, use `--micro-batch 2 --grad-accum 4` and leave out `--no-checkpointing`. If the log says `Device: cpu` on a Mac, MPS is not available in this Python, and training will take many more hours. An interrupted run saves `checkpoint_latest/` inside the output folder after every epoch. That folder can be evaluated, but the trainer cannot resume from it.
-
-## 5. Dashboard
+## 4. Dashboard
 
 From `frontend/`:
 
@@ -130,30 +86,23 @@ npm install
 npm run dev
 ```
 
-`npm run dev` starts all three processes. Leave `.env.local` on `OLLAMA_MODEL=qwen3:4b-instruct` unless you pulled a different model in step 3. The other values in that file already point at local Ollama, the Laya service on port 8000, and the LangGraph server on port 2024. LangSmith keys can stay blank.
+`npm run dev` starts all three processes. Leave `.env.local` on `OLLAMA_MODEL=qwen3:4b-instruct` unless you pulled a different model in step 3. The other values in that file already point at local Ollama, the Argus service on port 8000, and the LangGraph server on port 2024. LangSmith keys can stay blank.
 
 Open http://localhost:3000.
 
 To start one process at a time, from `frontend/`: `npm run dev:frontend`, `npm run dev:backend`, and `npm run dev:pipeline`.
 
-## 6. Listen
+## 5. Listen
 
-1. At the top right, choose **Radio** with the HackRF plugged in (`hackrf_transfer` must be on `PATH`), or **Replay** to play saved recordings with no radio. Replay reads `ARGUS_REPLAY_DIR`, default `mod-classifier/captures/2026-12-02-room-night`.
-2. Press **Listen**. The frequency rows fill in within a few seconds, and the pass counter goes up.
+1. Choose a role. On the **RF expert** page, choose **Radio** with the HackRF plugged in (`hackrf_transfer` must be on `PATH`), or **Replay** to play saved recordings with no radio. Replay reads `ARGUS_REPLAY_DIR`, default `mod-classifier/captures/2026-12-02-room-night`.
+2. Press **Listen** (on the Overview or the RF expert page). The frequency rows fill in within a few seconds, and the pass counter goes up. The Overview fills in with the report ordered by risk.
 3. Alerts appear at the top as soon as they are raised. **Show example alert** (or Shift+A) adds a made-up one, labelled as simulated, to show what an alert looks like.
 4. Ask the chat, for example "What signals are around us?" or "Is anything unusual?". It answers from what Argus has heard.
 5. Press **Stop** to end. If the radio is unplugged mid-run, listening stops and the error is shown at the top.
 
-Laya's file classification (`POST /classify`) is still available through the API and the command line (step 7).
+On the report, **Add data** takes a list of the site's known emitters (a name and a frequency each, as JSON or CSV). The live report counts them as normal from its next update. A file that cannot be used says why under its name.
 
-**Or scan a recording or a demo scene.** On the Overview, after choosing a role:
-
-1. Press **Start scan** to play a built-in scene, or **Use a recording instead** to add your own file: `data/observations-full.jsonl` from the repository root, any data file made with `python -m pipeline.ingest`, or an rtl_power / hackrf_sweep CSV. Each data row needs `center_frequency_hz`, `bandwidth_hz`, and `modulation`.
-2. A file that cannot be used says why under its name.
-3. Press **Scan recording**. Only the first 100 rows are classified, with the questions in `data/data-full.json` unless you add a questions file. Chat is paused while Laya has the GPU. On a small GPU this is often under a minute for 100 rows, plus the time to load Ollama again afterward (several seconds to half a minute). Asking the chat to analyze the remaining rows, or a different number, runs Laya on that slice and summarizes it.
-4. When the report shows, ask the chat about the result. It answers from Laya's output. If the result does not contain the answer, it says so.
-
-The result stays until the Laya service restarts, including across a page reload.
+The result stays until the Argus service restarts, including across a page reload.
 
 **Direction (simulation).** To see the simulated direction to drones, start Juan Maddela's simulation next to the app, in another terminal from the repository root:
 
@@ -164,27 +113,7 @@ cd direction-sim
 
 It serves `http://localhost:8080/picture` (it listens on every network interface, so Windows may ask to allow it through the firewall; private networks are enough). Open **RF expert** for the **Direction (simulation)** panel; drone rows on the **Overview** gain a direction and trend tagged *simulated*. Stop it with Ctrl+C: the app shows "not running" and keeps working. Everything it shows comes from emulated sensors with assumed performance, not from the radio. See [direction-sim/README.md](../direction-sim/README.md).
 
-## 7. Command line only
-
-Skip section 5 if you do not want the dashboard. Ollama must be running, the model must be pulled, and `models/laya-rf-modes` (or `LAYA_CHECKPOINT`) must be in place. From the repository root, with the virtual environment active:
-
-```bash
-python -m pipeline
-```
-
-Each observation is printed as one JSON object with the signal type Laya chose and its confidence. Then the Ollama answer, then a line showing how many of Laya's labels match `label_mode`. Timings go to stderr.
-
-The default question is "Which observations are Morse code, and how many are not?". Pass another one as arguments:
-
-```bash
-python -m pipeline "How many weather fax signals were seen?"
-```
-
-To see only the answer and the reference line:
-
-```bash
-python -m pipeline | tail -n 2
-```
+## 6. Without the dashboard
 
 To serve the same HTTP API the dashboard uses, without Next.js:
 
@@ -194,7 +123,7 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 
 ### From a capture file
 
-`pipeline/ingest.py` turns a radio capture into a data file you can add under **Data**. It finds each signal and writes one row per signal, with `modulation` set to `"unknown"` (a sweep or a burst measurement cannot see modulation).
+`pipeline/ingest.py` turns a radio capture into a list of signals (JSONL). It finds each signal and writes one row per signal, with `modulation` set to `"unknown"` (a sweep or a burst measurement cannot see modulation).
 
 ```bash
 # A sweep from rtl_power or hackrf_sweep (CSV)
@@ -209,7 +138,7 @@ python -m pipeline.ingest capture.cs8 --sample-rate 20M --center-freq 2.437G -o 
 python -m pipeline.ingest recording.sigmf-meta -o signals.jsonl
 ```
 
-What each row carries besides the three fields the classifier reads:
+What each row carries besides `center_frequency_hz`, `bandwidth_hz` and `modulation`:
 
 - **Sweeps** (`pipeline/sweep.py`): `power_db`, `noise_floor_db` (the local floor under the signal), `snr_db`, `occupancy` (the share of sweep passes the signal was seen in: near 1 for a signal that is always on, low for one that comes and goes), `passes`, `first_seen` and `last_seen`.
 - **IQ** (`pipeline/iq.py`, through `pipeline/features.py`, the same code that measures the training rows): `snr_db`, `duty_cycle`, `burst_duration_s`, `hopping`, `pulse_interval_s`, `truncated` and `start_s` (seconds from the start of the file).
@@ -223,23 +152,19 @@ python -m pipeline.ingest capture.cs8 --sample-rate 20M --center-freq 2.437G \
 
 Signals are runs of bins at least 10 dB above the local noise floor; `--threshold-db` changes that for sweeps. Large IQ files are read in chunks, and a burst that crosses a chunk boundary shows up in both chunks marked `truncated`. SigMF annotations are not used yet, and real-valued (`rf32`, `ri16`) and multi-channel recordings are refused.
 
-## 8. If something fails
+## 7. If something fails
 
 **Ollama is not running.** `curl http://127.0.0.1:11434/api/tags` fails, or a run errors while calling the model. Start `ollama serve` or the Ollama app, then `ollama pull qwen3:4b-instruct`.
 
-**Missing Laya checkpoint.** The error names `models/laya-rf-modes`. Copy that folder in, set `LAYA_CHECKPOINT`, or train it (section 4). The base model id `convaiinnovations/laya` loads if you set `LAYA_CHECKPOINT` to it, but it has not been trained on this question, so the labels are not meaningful.
+**Chat and service use different models.** `OLLAMA_MODEL` in the shell (Argus service) and in `frontend/.env.local` (chat) must match, and that model must appear in `ollama list`. Restart `npm run dev` after changing `.env.local`.
 
-**Chat and pipeline use different models.** A small GPU holds one model. `OLLAMA_MODEL` in the shell (pipeline) and in `frontend/.env.local` (chat) must match, and that model must appear in `ollama list`. Restart `npm run dev` after changing `.env.local`.
-
-**Port already in use.** The dashboard needs 3000, the agent needs 2024, and the Laya service needs 8000. Stop the other process using that port, or the second `npm run dev` will fail to bind.
-
-**`Device: cpu` during training on a Mac.** MPS is not available in this Python environment. Use the Python 3.12 virtual environment from section 2.
+**Port already in use.** The dashboard needs 3000, the agent needs 2024, and the Argus service needs 8000. Stop the other process using that port, or the second `npm run dev` will fail to bind.
 
 **Listen says the service is not running.** The pipeline process is not up. From `frontend/`, `npm run dev` should show a `pipeline` line. By itself: `npm run dev:pipeline`, which runs `.venv/bin/python` from the repository root. If that binary is missing, repeat section 2.
 
-**A second classification is refused.** One result is kept in memory, and a run started while one is going returns an error. Wait for it to finish.
+**"The roles could not be loaded. Is the Argus service running?"** The service on port 8000 is down, or is an old copy started before you pulled. Stop `npm run dev` and start it again.
 
-Tests do not load Laya or call Ollama, so a green test run does not mean the stack is up. They only check file validation, the text built for the chat model, and the HTTP service:
+Tests do not touch a radio or call Ollama, so a green test run does not mean the stack is up. They check the live session, the site check, review cards and the HTTP service:
 
 ```bash
 source .venv/bin/activate
@@ -248,3 +173,5 @@ python -m pytest tests
 ```
 
 Every pull request to `main` runs the same tests, plus `npx oxlint` in `frontend/`, through [.github/workflows/ci.yml](../.github/workflows/ci.yml). Run both locally before pushing.
+
+The archived Laya path (`python -m pipeline`, the Laya checkpoint and its training) is described in [finetune/README.md](../finetune/README.md); the app does not use it.

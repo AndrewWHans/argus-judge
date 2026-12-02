@@ -1,6 +1,6 @@
 # mod-classifier
 
-Argus's signal classifier for raw IQ recordings: short windows of samples in, a signal class and a confidence out. It is separate from the Laya model in the main app, which reads three text fields per signal. It classifies a waveform; it never decodes content.
+Argus's signal classifier for raw IQ recordings: short windows of samples in, a signal class and a confidence out. It is separate from the LightGBM signal classifier the app uses live (`models/signal-classifier/`, trained in `finetune/`); `ui/live.py` here is the radio code the app runs. It classifies a waveform; it never decodes content.
 
 **State (Nov 13, 2026):** wave 5 is trained and its weights are committed. Current numbers, data gaps and next steps are in [STATUS.md](STATUS.md).
 

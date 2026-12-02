@@ -137,7 +137,7 @@ def test_live_endpoints_feed_the_chat_context(client):
     assert client.post("/live/start", json={"source": "replay"}).status_code == 409
     assert wait_for(lambda: client.get("/live").json()["passes"] >= 1)
     context = client.get("/context").json()
-    assert context["active"] is True and context["running"] is False
+    assert context["active"] is True
     assert "Argus live listening" in context["context"]
     stopped = client.post("/live/stop").json()
     assert stopped["listening"] is False

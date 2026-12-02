@@ -1,8 +1,8 @@
-// Run with `npm test` (Node's test runner through tsx). No browser, network or Laya needed.
+// Run with `npm test` (Node's test runner through tsx). No browser or network needed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { SiteReport } from "../hooks/use-analysis";
+import type { SiteReport } from "./report-types";
 import { formatFrequency, formatRange, normalByKind, share } from "./air-view";
 
 const signal = (id: string, group: "needs_review" | "unknown" | "expected", kind: string): SiteReport["signals"][number] => ({

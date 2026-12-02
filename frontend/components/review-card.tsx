@@ -47,7 +47,7 @@ async function requestCard(
     signal,
   });
   const payload = await res.json().catch(() => null);
-  if (!res.ok || !payload?.card) throw new Error(payload?.error ?? `The Laya service answered ${res.status}.`);
+  if (!res.ok || !payload?.card) throw new Error(payload?.error ?? `The Argus service answered ${res.status}.`);
   return { card: payload.card, polishAvailable: payload.polish_available === true };
 }
 
@@ -342,7 +342,7 @@ export const ReviewCard: FC<{ signalId: string; id?: string; fields?: readonly C
   return <ReviewCardView card={state.card} id={id} fields={fields} />;
 };
 
-/** A review card already in hand (the scan page's pipeline view gets it with the scene). */
+/** A review card already in hand. */
 export const ReviewCardView: FC<{ card: Card; id?: string; fields?: readonly CardField[] }> = ({
   card,
   id,

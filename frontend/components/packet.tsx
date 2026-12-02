@@ -5,7 +5,7 @@ import { FileUpIcon, PackageIcon, XIcon } from "lucide-react";
 import { create } from "zustand";
 
 import { SiteReport } from "@/components/site-report";
-import type { AnalysisSummary, SiteReport as SiteReportData } from "@/hooks/use-analysis";
+import type { ReportSummary, SiteReport as SiteReportData } from "@/lib/report-types";
 import { translateBadge, useT } from "@/lib/i18n";
 import {
   openPacket,
@@ -19,7 +19,7 @@ import {
 const SHORT_PRINT = 8;
 
 /** "Package for HQ": builds the packet, fingerprints it and saves it, all in the browser. */
-export const PacketExport: FC<{ summary: AnalysisSummary }> = ({ summary }) => {
+export const PacketExport: FC<{ summary: ReportSummary }> = ({ summary }) => {
   const { t, language } = useT();
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState<{ signals: number; kb: string; print: string } | null>(null);
@@ -89,7 +89,7 @@ type PacketViewState = {
   close: () => void;
 };
 
-/** A packet opened at HQ. View-only: it never touches the Laya service's current result. */
+/** A packet opened at HQ. View-only: it never touches the Argus service's current result. */
 export const usePacketView = create<PacketViewState>((set) => ({
   opened: null,
   problem: null,

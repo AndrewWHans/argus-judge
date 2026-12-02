@@ -5,7 +5,7 @@ import { useEffect, useState, type FC, type ReactNode } from "react";
 
 import { BackendView } from "@/components/backend-view";
 import { verdictText } from "@/components/site-report";
-import { type SiteReport } from "@/hooks/use-analysis";
+import { type SiteReport } from "@/lib/report-types";
 import { useCurrentReport } from "@/hooks/use-current-report";
 import { siteAnswers, useProfile } from "@/hooks/use-profile";
 import {
@@ -70,7 +70,7 @@ function useBandsToWatch(): BandsState {
   return state;
 }
 
-/** Air View: the latest scan result, read from the same summary the report card uses. */
+/** Air View: the live result, read from the same report the Overview uses. */
 const AirView: FC<{ report: SiteReport }> = ({ report }) => {
   const { t, language } = useT();
   const [open, setOpen] = useState<string | null>(null);
@@ -201,7 +201,7 @@ const AirView: FC<{ report: SiteReport }> = ({ report }) => {
 };
 
 /**
- * Reliability and data: Air View (what is in the air here, live or from the last scan), then
+ * Reliability and data: Air View (what is in the air here, live), then
  * the reliability assessment and the data sources check for the classifier the demo uses.
  */
 export const DataPage: FC = () => {

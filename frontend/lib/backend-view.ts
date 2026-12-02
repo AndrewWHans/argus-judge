@@ -5,7 +5,7 @@
  * scripts/build_classifier_reliability.py from Gabriel's classifier files) and
  * data/context/known_issues.json. Tested in backend-view.test.ts.
  */
-import type { RadioStatus, ReliabilityTier } from "../hooks/use-analysis";
+import type { RadioStatus, ReliabilityTier } from "./report-types";
 import type { Tone } from "./air-view";
 
 export type LabScore = {
