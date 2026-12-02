@@ -11,10 +11,12 @@ each checked on every stop as soon as it is heard:
 - jamming: a wide signal that covers a shared band (ISM, unlicensed 5 GHz) all the time,
   several passes in a row. FM broadcast and phone networks are always on by design, so
   their stops are not judged.
-- unknown: a signal the model cannot name keeps coming back at the same frequency, and
-  the site check does not call it normal for that band.
+- unknown: in a shared band, a signal the model cannot name keeps coming back at the
+  same frequency, and the site check does not call it normal for that band. Broadcast and
+  phone bands are full of licensed transmitters the model often cannot name (FM stations
+  were the false alarms on the room recordings), so they are not judged.
 
-Each alert is raised once (keyed by rule, stop and frequency), then kept up to date, and
+Each alert is raised once (same rule, stop and frequency within 1 MHz), then kept up to date, and
 marked cleared once it has not been seen for a few passes.
 """
 
@@ -51,8 +53,6 @@ def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _key(kind, stop, frequency_hz):
-    return f"{kind}:{stop}:{round(frequency_hz / 1e6)}"
 
 
 def _is_jamming_like(burst):
@@ -90,10 +90,10 @@ class AlertTracker:
         raised = []
 
         def sighting(kind, freq, title, reason, check_next):
-            key = _key(kind, stop, freq)
-            alert = self._alerts.get(key)
+            alert = self._find(kind, stop, freq)
             now = self.clock()
             if alert is None:
+                key = f"{kind}:{stop}:{freq / 1e6:.3f}"
                 alert = {
                     "id": key,
                     "kind": kind,
@@ -121,7 +121,7 @@ class AlertTracker:
             if all(any(_is_jamming_like(b) for b in result) for result in recent):
                 sighting("jamming", frequency_hz, JAMMING_TITLE, JAMMING_REASON, JAMMING_NEXT)
 
-        for burst in bursts:
+        for burst in bursts if band in SHARED_BANDS else ():
             if not self._unknown(burst):
                 continue
             freq = burst["center_frequency_hz"]
@@ -137,6 +137,14 @@ class AlertTracker:
                 alert["active"] = False
                 alert["cleared"] = self.clock()
         return raised
+
+    def _find(self, kind, stop, frequency_hz):
+        """The alert already raised for this signal: same rule and stop, within SAME_SIGNAL_HZ."""
+        for alert in self._alerts.values():
+            if (alert["kind"] == kind and alert["stop"] == stop
+                    and abs(alert["frequency_hz"] - frequency_hz) <= SAME_SIGNAL_HZ):
+                return alert
+        return None
 
     @staticmethod
     def _unknown(burst):

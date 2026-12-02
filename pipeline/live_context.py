@@ -17,7 +17,7 @@ NAMES = {
     "qam": "Digital signal (QAM)",
     "unknown": "Unknown",
 }
-GROUP_WORDS = {REVIEW: "needs a look", UNKNOWN: "not usual for its band", EXPECTED: "normal here"}
+GROUP_WORDS = {REVIEW: "needs a look", UNKNOWN: "does not match what usually uses this band", EXPECTED: "normal here"}
 MAX_SIGNALS_PER_STOP = 4
 
 RULES = """How to answer:
@@ -25,6 +25,7 @@ RULES = """How to answer:
 - "Unknown" means the classifier was not confident enough to name it. Say so plainly; do not guess a type.
 - A label heard in most of the recent passes is steady; one heard once may be a passing device or a misread.
 - The "rule" is a separate hand-written check shown for reference; when it disagrees with the model, mention both.
+- Only the alerts above need a look. A site-check note on a single signal is a detail, not an alert; when there are no alerts, say nothing unusual was seen.
 - Alerts mean "needs a look", never "hostile" or "attack". Give the reason and the next step from the alert.
 - Use plain words for people who are not radio experts. Give frequencies in MHz or GHz."""
 

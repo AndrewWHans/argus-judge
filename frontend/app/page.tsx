@@ -2,8 +2,8 @@ import { Assistant } from "./assistant";
 
 export default function Home() {
   return (
-    <main className="h-dvh">
+    <div className="h-dvh">
       <Assistant />
-    </main>
+    </div>
   );
 }

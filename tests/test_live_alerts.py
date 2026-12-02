@@ -86,3 +86,18 @@ def test_active_alerts_come_first():
     for _ in range(UNKNOWN_PASSES):
         t.observe("433 MHz sensors", 433.92e6, "ism_433", odd)
     assert [a["active"] for a in t.alerts()] == [True, False]
+
+
+def test_unknowns_in_broadcast_bands_are_not_raised():
+    t = tracker()
+    odd = [burst(99.5e6, width=2e6, cls="unknown")]
+    for _ in range(UNKNOWN_PASSES + 1):
+        t.observe("FM radio", 98e6, "fm_broadcast", odd)
+    assert t.alerts() == []
+
+
+def test_nearby_detections_share_one_alert():
+    t = tracker()
+    for freq in (433.5e6, 434.1e6, 433.6e6, 434.2e6, 433.5e6):
+        t.observe("433 MHz sensors", 433.92e6, "ism_433", [burst(freq, width=2e6, cls="unknown")])
+    assert len(t.alerts()) == 1
