@@ -155,6 +155,15 @@ Laya's file classification (`POST /classify`) is still available through the API
 
 The result stays until the Laya service restarts, including across a page reload.
 
+**Direction (simulation).** To see the simulated direction to drones, start Juan Maddela's simulation next to the app, in another terminal from the repository root:
+
+```bash
+cd direction-sim
+../.venv/bin/python -m sim.field_demo      # Windows: ..\.venv\Scripts\python -m sim.field_demo
+```
+
+It serves `http://localhost:8080/picture` (it listens on every network interface, so Windows may ask to allow it through the firewall; private networks are enough). Open **RF expert** for the **Direction (simulation)** panel; drone rows on the **Overview** gain a direction and trend tagged *simulated*. Stop it with Ctrl+C: the app shows "not running" and keeps working. Everything it shows comes from emulated sensors with assumed performance, not from the radio. See [direction-sim/README.md](../direction-sim/README.md).
+
 ## 7. Command line only
 
 Skip section 5 if you do not want the dashboard. Ollama must be running, the model must be pulled, and `models/laya-rf-modes` (or `LAYA_CHECKPOINT`) must be in place. From the repository root, with the virtual environment active:

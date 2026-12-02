@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type FC, type ReactNode } from "react";
-import { CheckIcon, ChevronDownIcon, MapPinIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CompassIcon, MapPinIcon, RotateCcwIcon } from "lucide-react";
 
 import type { SiteGroup, SiteReport as SiteReportData } from "@/hooks/use-analysis";
 import { FrequencyStrip } from "@/components/frequency-strip";
 import { LocationLine } from "@/components/location-line";
 import { ReviewCard } from "@/components/review-card";
+import { rowText, threatFor, type DirectionSummary, type DirectionThreat } from "@/lib/direction";
 import { frequencyText, LEVEL_DOT, likelyKey } from "@/lib/level-style";
 import { translateKind, translateTitle, useT, type MessageKey } from "@/lib/i18n";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
@@ -33,7 +34,7 @@ const LEVEL_STYLE: Record<Level, { text: string; ring: string; bar: string }> = 
 };
 
 /** What a row's "Next steps" shows: the card without its title, urgency and background. */
-const NEXT_STEP_FIELDS: CardField[] = ["detected", "do_now", "characteristics", "contacts", "report_info", "dont"];
+const NEXT_STEP_FIELDS: CardField[] = ["detected", "do_now", "walk", "characteristics", "contacts", "report_info", "dont"];
 
 /** Site-check colours, only for a packet made before risk levels existed. */
 const GROUP_DOT: Record<SiteGroup, string> = {
@@ -108,8 +109,15 @@ const ItemList: FC<{ id: string; items: RiskItem[]; level: Level }> = ({ id, ite
 );
 
 /** One Act now / Check soon row: what it is and the first step; tap for the full next steps. */
-const RowView: FC<{ row: RiskRow; open: boolean; onToggle?: () => void }> = ({ row, open, onToggle }) => {
+const RowView: FC<{ row: RiskRow; open: boolean; onToggle?: () => void; threat?: DirectionThreat | null }> = ({
+  row,
+  open,
+  onToggle,
+  threat,
+}) => {
   const { t } = useT();
+  // With the simulation's direction, the playbook's distance-band and trend rules pick the first step.
+  const firstStep = threat?.first_step ?? row.first_step;
   const panelId = `next-steps-${row.card_signal}`;
   const body = (
     <>
@@ -128,10 +136,19 @@ const RowView: FC<{ row: RiskRow; open: boolean; onToggle?: () => void }> = ({ r
               {row.distance}
             </span>
           )}
-          {row.first_step && (
+          {threat && (
+            <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+              <CompassIcon aria-hidden className="size-3 text-sky-300" />
+              <span lang="en">{rowText(threat)}</span>
+              <span className="rounded-full border border-amber-400/40 px-1.5 text-[10px] tracking-wide text-amber-200 uppercase">
+                {t("direction.simulated")}
+              </span>
+            </span>
+          )}
+          {firstStep && (
             <span className="mt-1.5 block text-sm">
               <span className="text-muted-foreground">{t("risk.first")}</span>
-              <span lang="en">{row.first_step}</span>
+              <span lang="en">{firstStep}</span>
             </span>
           )}
         </span>
@@ -233,13 +250,20 @@ const RiskReport: FC<{
   risk: RiskSummary;
   reviewable: boolean;
   onReplay?: () => void;
-}> = ({ report, risk, reviewable, onReplay }) => {
+  direction?: DirectionSummary | null;
+}> = ({ report, risk, reviewable, onReplay, direction }) => {
   const { t, language } = useT();
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [openList, setOpenList] = useState<"log" | "normal" | null>(null);
   const total = risk.signals.length;
   const label = (level: Level) => t(LEVEL_LABEL[level]);
   const normalKinds = risk.normal.kinds.map((entry) => translateKind(entry.kind, language)).join(", ");
+  const frequencyOf = new Map(risk.signals.map((signal) => [signal.id, signal.frequency_hz]));
+  // Only drone rows get the simulated direction, matched by band.
+  const threatOf = (row: RiskRow) =>
+    row.review_id === "unexpected_drone_link"
+      ? threatFor(row.signals.map((id) => frequencyOf.get(id) ?? null), direction ?? null)
+      : null;
 
   return (
     <>
@@ -301,6 +325,7 @@ const RiskReport: FC<{
                 <RowView
                   key={row.card_signal}
                   row={row}
+                  threat={threatOf(row)}
                   open={openRow === row.card_signal}
                   onToggle={
                     reviewable
@@ -479,7 +504,9 @@ export const SiteReport: FC<{
   reviewable?: boolean;
   /** Play the scan view again (live results only). */
   onReplay?: () => void;
-}> = ({ report, location, actions, reviewable = false, onReplay }) => {
+  /** The simulated direction (GET /direction), added to drone rows; never for an opened packet. */
+  direction?: DirectionSummary | null;
+}> = ({ report, location, actions, reviewable = false, onReplay, direction }) => {
   const { t } = useT();
   const risk = report.risk ?? null;
 
@@ -491,7 +518,7 @@ export const SiteReport: FC<{
       {location && <LocationLine location={location} gpsInterference={hasGpsInterference(report.signals)} />}
       {risk && <CompactStrip risk={risk} />}
       {risk ? (
-        <RiskReport report={report} risk={risk} reviewable={reviewable} onReplay={onReplay} />
+        <RiskReport report={report} risk={risk} reviewable={reviewable} onReplay={onReplay} direction={direction} />
       ) : (
         <p className="text-muted-foreground text-sm">{t("risk.oldPacket")}</p>
       )}

@@ -75,6 +75,14 @@ export type ReviewCard = {
   verdict: string;
   /** The local chat model reworded `detected` and `report_text`. */
   polished: boolean;
+  /** Ships, live signals: "Find the device", a guided walk on Gabriel's live signal level. */
+  walk?: {
+    title: string;
+    steps: string[];
+    signal: { frequency_hz: number | null; label: string | null; level_db: number };
+  } | null;
+  /** From Juan Maddela's simulation, for a drone in its band: always simulated. */
+  direction?: { text: string; how_located: string | null; uncertainty_m: number | null; simulated: true };
 };
 
 export type CardField =
@@ -82,6 +90,7 @@ export type CardField =
   | "urgency"
   | "detected"
   | "do_now"
+  | "walk"
   | "characteristics"
   | "contacts"
   | "report_info"

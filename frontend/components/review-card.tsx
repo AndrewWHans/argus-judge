@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FC, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FC, type ReactNode } from "react";
 import { CheckIcon, CopyIcon, LoaderIcon, MailIcon, PhoneIcon } from "lucide-react";
 
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
+import { useLive } from "@/hooks/use-live";
+import { walkReading } from "@/lib/direction";
 import { currentProfile } from "@/hooks/use-profile";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { filledFields, hostOf, telHref, type CardField, type Contact, type ReviewCard as Card, type Urgency } from "@/lib/review";
@@ -167,6 +169,58 @@ const List: FC<{ items: string[]; numbered?: boolean }> = ({ items, numbered }) 
   );
 };
 
+/** The device's live level (Gabriel's signal_level), matched by label and within 1 MHz; null when not heard. */
+function useLiveLevel(signal: NonNullable<Card["walk"]>["signal"]): number | null {
+  return useLive((s) => {
+    let best: number | null = null;
+    for (const stop of s.snapshot.stops) {
+      for (const heard of stop.signals) {
+        const near = signal.frequency_hz !== null && Math.abs(heard.frequency_hz - signal.frequency_hz) <= 1e6;
+        if (near && (!signal.label || heard.class === signal.label) && typeof heard.level_db === "number") {
+          best = best === null ? heard.level_db : Math.max(best, heard.level_db);
+        }
+      }
+    }
+    return best;
+  });
+}
+
+/** "Find the device": watch the live level while walking; stronger means closer. */
+const GuidedWalk: FC<{ walk: NonNullable<Card["walk"]> }> = ({ walk }) => {
+  const { t } = useT();
+  const level = useLiveLevel(walk.signal);
+  const start = useRef(level ?? walk.signal.level_db);
+  const reading = level === null ? null : walkReading(start.current, level);
+  // A rough meter: -100 dB (far) to -30 dB (very close).
+  const fill = level === null ? 0 : Math.min(100, Math.max(0, ((level + 100) / 70) * 100));
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-sky-400/30 bg-sky-400/5 p-3">
+      <h4 className="text-xs font-medium tracking-wide text-sky-200 uppercase" lang="en">
+        {walk.title}
+      </h4>
+      <List items={walk.steps} numbered />
+      <div aria-live="polite" className="flex flex-col gap-1">
+        <div className="bg-muted h-2 overflow-hidden rounded-full" aria-hidden>
+          <div className="h-full rounded-full bg-sky-400 transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${fill}%` }} />
+        </div>
+        <p className="text-xs">
+          {level === null ? (
+            <span className="text-muted-foreground">{t("walk.notHeard")}</span>
+          ) : (
+            <>
+              <span className="tabular-nums">{t("walk.level", { db: level.toFixed(1) })}</span>
+              {" · "}
+              <span className={reading!.verdict === "closer" ? "text-emerald-300" : reading!.verdict === "farther" ? "text-amber-200" : "text-muted-foreground"}>
+                {t(`walk.${reading!.verdict}`, { change: `${reading!.change > 0 ? "+" : ""}${reading!.change}` })}
+              </span>
+            </>
+          )}
+        </p>
+      </div>
+    </section>
+  );
+};
+
 /** One field of the card, in the playbook's card_order. */
 const CardPart: FC<{ field: CardField; card: Card }> = ({ field, card }) => {
   const { t } = useT();
@@ -194,6 +248,8 @@ const CardPart: FC<{ field: CardField; card: Card }> = ({ field, card }) => {
           </p>
         </Section>
       );
+    case "walk":
+      return card.walk ? <GuidedWalk walk={card.walk} /> : null;
     case "do_now":
       return card.do_now.length ? (
         <Section heading={heading}>

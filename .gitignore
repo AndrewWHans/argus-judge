@@ -8,6 +8,8 @@ finetune/out/
 models/*
 !models/signal-classifier/
 models.zip
+# The direction simulation arrives as a zip; it lives unpacked in direction-sim/.
+argus-rf-sim.zip
 .DS_Store
 __MACOSX/
 
