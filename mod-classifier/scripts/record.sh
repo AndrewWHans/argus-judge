@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Leave the HackRF recording unattended (overnight, during class). Receive only.
 #
 #   mod-classifier/scripts/record.sh                  # label "room", save every 5th pass
@@ -10,7 +10,7 @@
 # (SigMF files, bursts.jsonl, record.log). Saving stops by itself under 5 GB free.
 # Ctrl+C (or closing the terminal) stops it.
 
-set -u
+set -euo pipefail
 LABEL="${1:-room}"
 EVERY="${2:-5}"
 case "$LABEL" in *[!A-Za-z0-9._-]*) echo "Label: letters, digits, . _ - only (got '$LABEL')"; exit 1 ;; esac
@@ -32,7 +32,7 @@ STOP=0
 CHILD=""
 stop() {
     STOP=1
-    [ -n "$CHILD" ] && kill -TERM "$CHILD" 2>/dev/null
+    if [ -n "$CHILD" ]; then kill -TERM "$CHILD" 2>/dev/null || true; fi
 }
 trap stop INT TERM HUP
 
@@ -42,16 +42,17 @@ INHIBIT=$!
 trap 'kill "$INHIBIT" 2>/dev/null' EXIT
 
 # `sleep` in the background, so a stop signal is handled at once.
-pause() { sleep "$1" & wait $!; }
+pause() { sleep "$1" & wait $! || true; }
 
 [ -f captures/spurs.json ] || log "note: no captures/spurs.json yet; the radio's own spurs will show (see --find-spurs)"
 log "recording to $OUT, label '$LABEL', every $EVERY passes. Ctrl+C to stop."
 while [ "$STOP" -eq 0 ]; do
-    until [ "$STOP" -eq 1 ] || hackrf_info 2>/dev/null | grep -q "Serial number"; do
+    # grep reads everything (no -q), so hackrf_info never gets SIGPIPE under pipefail.
+    until [ "$STOP" -eq 1 ] || hackrf_info 2>/dev/null | grep "Serial number" >/dev/null; do
         log "waiting for the HackRF (plug it in)..."
         pause 10
     done
-    [ "$STOP" -eq 1 ] && break
+    if [ "$STOP" -eq 1 ]; then break; fi
 
     "$PYTHON" -m ui.live_cli --save "$OUT" --label "$LABEL" --save-every "$EVERY" --json "$OUT/bursts.jsonl" &
     CHILD=$!
@@ -62,7 +63,7 @@ while [ "$STOP" -eq 0 ]; do
     done
     CHILD=""
 
-    [ "$STOP" -eq 1 ] && break
+    if [ "$STOP" -eq 1 ]; then break; fi
     log "recording ended (code $code); restarting in 10 s"
     pause 10
 done
