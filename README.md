@@ -35,7 +35,7 @@ You need Python 3.12, Node 22 and [Ollama](https://ollama.com) running. For the 
 # from the repository root
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-ollama pull qwen2.5:14b
+ollama pull qwen3:4b-instruct
 
 cd frontend
 cp .env.example .env.local
@@ -122,7 +122,7 @@ One result is kept at a time, in memory. A second run started while one is going
 | Setting | Where | Default |
 |---|---|---|
 | Laya checkpoint | `LAYA_CHECKPOINT` environment variable (a Hugging Face id or a local folder) | `models/laya-rf-modes` in this repository |
-| Chat model | `OLLAMA_MODEL`, in the shell and in `frontend/.env.local` | `qwen2.5:14b` |
+| Chat model | `OLLAMA_MODEL`, in the shell and in `frontend/.env.local` | `qwen3:4b-instruct` |
 | Ollama address | `OLLAMA_HOST`, in the shell and in `frontend/.env.local` | `http://127.0.0.1:11434` |
 | Chat context window | `OLLAMA_NUM_CTX` in `frontend/.env.local` | Ollama's default |
 | Laya service address | `PIPELINE_API_URL` in `frontend/.env.local` | `http://127.0.0.1:8000` |

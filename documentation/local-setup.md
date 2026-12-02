@@ -25,7 +25,7 @@ Install these before the project-specific steps:
 
 Laya's checkpoint is about 1.6 GiB of weights, plus working memory. It uses CUDA when at least 2 GiB of GPU memory is free, otherwise Apple MPS, otherwise CPU. Laya and the chat model do not both stay on a small GPU: the app unloads one before loading the other.
 
-The chat model the app expects is `qwen2.5:14b`. The chat uses it to call a tool, so a model without tool calling will not be able to change how many rows Laya classifies. That pull is several gigabytes and the model needs enough RAM or VRAM to load. If this machine cannot hold it, pick one smaller model that supports tool calling and does not spend the reply on a long hidden reasoning trace, pull that instead, and set the same name in both places in the steps below (the shell for the pipeline, and `frontend/.env.local` for the chat).
+The chat model the app expects is `qwen3:4b-instruct`. The chat uses it to call a tool, so a model without tool calling will not be able to change how many rows Laya classifies. That pull is several gigabytes and the model needs enough RAM or VRAM to load. If this machine cannot hold it, pick one smaller model that supports tool calling and does not spend the reply on a long hidden reasoning trace, pull that instead, and set the same name in both places in the steps below (the shell for the pipeline, and `frontend/.env.local` for the chat).
 
 ## 2. Clone and Python environment
 
@@ -50,11 +50,11 @@ ollama serve
 Leave that process running. In another terminal, pull the model:
 
 ```bash
-ollama pull qwen2.5:14b
+ollama pull qwen3:4b-instruct
 ollama list
 ```
 
-`ollama list` should show `qwen2.5:14b`. A quick check that the server is up:
+`ollama list` should show `qwen3:4b-instruct`. A quick check that the server is up:
 
 ```bash
 curl http://127.0.0.1:11434/api/tags
@@ -64,7 +64,7 @@ The pipeline and the dashboard must name the same model. They read it from diffe
 
 | Setting | Where the pipeline reads it | Where the dashboard reads it | Default |
 |---|---|---|---|
-| Model | `OLLAMA_MODEL` in the shell | `OLLAMA_MODEL` in `frontend/.env.local` | `qwen2.5:14b` |
+| Model | `OLLAMA_MODEL` in the shell | `OLLAMA_MODEL` in `frontend/.env.local` | `qwen3:4b-instruct` |
 | Address | `OLLAMA_HOST` in the shell | `OLLAMA_HOST` in `frontend/.env.local` | `http://127.0.0.1:11434` |
 
 Leave both unset to use the defaults. If you pulled a different model, export it before any `python -m pipeline` command, and put the same value in `frontend/.env.local`:
@@ -130,7 +130,7 @@ npm install
 npm run dev
 ```
 
-`npm run dev` starts all three processes. Leave `.env.local` on `OLLAMA_MODEL=qwen2.5:14b` unless you pulled a different model in step 3. The other values in that file already point at local Ollama, the Laya service on port 8000, and the LangGraph server on port 2024. LangSmith keys can stay blank.
+`npm run dev` starts all three processes. Leave `.env.local` on `OLLAMA_MODEL=qwen3:4b-instruct` unless you pulled a different model in step 3. The other values in that file already point at local Ollama, the Laya service on port 8000, and the LangGraph server on port 2024. LangSmith keys can stay blank.
 
 Open http://localhost:3000.
 
@@ -207,7 +207,7 @@ Signals are runs of bins at least 10 dB above the local noise floor; `--threshol
 
 ## 8. If something fails
 
-**Ollama is not running.** `curl http://127.0.0.1:11434/api/tags` fails, or a run errors while calling the model. Start `ollama serve` or the Ollama app, then `ollama pull qwen2.5:14b`.
+**Ollama is not running.** `curl http://127.0.0.1:11434/api/tags` fails, or a run errors while calling the model. Start `ollama serve` or the Ollama app, then `ollama pull qwen3:4b-instruct`.
 
 **Missing Laya checkpoint.** The error names `models/laya-rf-modes`. Copy that folder in, set `LAYA_CHECKPOINT`, or train it (section 4). The base model id `convaiinnovations/laya` loads if you set `LAYA_CHECKPOINT` to it, but it has not been trained on this question, so the labels are not meaningful.
 

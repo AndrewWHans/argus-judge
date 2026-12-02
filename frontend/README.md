@@ -17,7 +17,7 @@ The Argus app: a signal monitor that listens with a HackRF, shows what is on the
    cp .env.example .env.local
    ```
 
-   - Ollama must be running (`ollama serve`) with the model named in `OLLAMA_MODEL` already pulled. The default is `qwen2.5:14b`; `qwen3:4b-instruct` also works.
+   - Ollama must be running (`ollama serve`) with the model named in `OLLAMA_MODEL` already pulled. The default is `qwen3:4b-instruct`.
    - `PIPELINE_API_URL` is where the Argus service listens, `http://127.0.0.1:8000` by default.
    - `ARGUS_REPLAY_DIR` (in the shell that runs the service) picks the saved recordings for **Replay**. The default is `mod-classifier/captures/2026-12-02-room-night`.
 
