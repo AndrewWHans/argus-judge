@@ -1,448 +1,338 @@
 {
-  "generated_by": "scripts/build_reliability.py",
-  "run": "w5",
-  "headline": {
-    "model": "cnn2d_v1_w5",
-    "window_accuracy": 0.9144,
-    "test_windows": 34488,
-    "created": "2026-11-13T02:03:23+00:00"
-  },
-  "sources": {
-    "metrics": [
-      "mod-classifier/runs/crc/cnn2d_v1_w5/metrics.json",
-      "mod-classifier/runs/crc/baseline_lightgbm_v1_w5/metrics.json",
-      "mod-classifier/runs/crc/baseline_knn_v1_w5/metrics.json"
+  "generated_by": "scripts/build_classifier_reliability.py",
+  "model": {
+    "name": "Room-trained signal classifier",
+    "path": "models/signal-classifier/",
+    "trained_on": "every RadioHound group (2026-11 release) plus rule-labelled room recordings (classroom, library, room-night); report numbers come from the development model",
+    "threshold": 0.52,
+    "classes": [
+      "bluetooth",
+      "carrier",
+      "cellular",
+      "fm_broadcast",
+      "keyfob_ook",
+      "noise",
+      "psk",
+      "qam",
+      "wifi",
+      "unknown"
     ],
-    "routing": "mod-classifier/runs/crc/routing_w5.json",
-    "manifest": "mod-classifier/data/manifest_w5.jsonl.gz"
+    "radio": {
+      "id": "hackrf_one",
+      "name": "HackRF One",
+      "sample_rate_hz": 20000000.0
+    }
   },
-  "tier_rule": "well_tested: at least 10 real test recordings and recall of at least 0.85; limited: fewer recordings or lower recall; not_tested: no real test recordings. Recall is per test window, from the model the routing table uses for that class.",
-  "models": [
-    "cnn2d_v1_w5",
-    "baseline_lightgbm_v1_w5",
-    "baseline_knn_v1_w5"
-  ],
-  "routing_note": "Routes are chosen on validation only; test scores them. Bands mostly come from one dataset each, so a route may reflect that dataset more than the signal type. pulsed_radar has no real validation or test data (simulated only).",
+  "headline": {
+    "lab_clean_accuracy": 0.99,
+    "lab_stress_accuracy": 0.851,
+    "room_detections": 2473,
+    "places": "bedroom overnight, classroom, library",
+    "date": "2026-12-02"
+  },
+  "tier_rule": "well tested: at least 85% under stress in the lab and at every place it never trained on; limited: tested, but not both; not tested: no test data",
   "classes": {
-    "drone_link": {
-      "name": "Drone link",
-      "test_recordings": 2,
-      "recall": {
-        "cnn2d_v1_w5": 0.7125,
-        "baseline_lightgbm_v1_w5": 0.5659,
-        "baseline_knn_v1_w5": 0.5604
+    "bluetooth": {
+      "name": "Bluetooth",
+      "tier": "well_tested",
+      "note": "Lab: 100% clean, 98.4% under stress; at places it never trained on: bedroom 98% (539), classroom 100% (19).",
+      "lab": {
+        "clean_windows": 80,
+        "clean_accuracy": 1.0,
+        "stress_windows": 61,
+        "stress_accuracy": 0.984
       },
-      "best_recall": {
-        "model": "cnn2d_v1_w5",
-        "recall": 0.7125
-      },
-      "routed_model": "baseline_lightgbm_v1_w5",
-      "tier_recall": 0.5659,
-      "most_confused_with": {
-        "class": "wifi",
-        "name": "Wi-Fi",
-        "share": 0.4066
+      "most_confused_with": null,
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "bluetooth",
+          "label": "BLE",
+          "detections": 539,
+          "lab_only": 0.907,
+          "with_other_places": 0.98
+        },
+        {
+          "place": "classroom",
+          "class": "bluetooth",
+          "label": "BLE",
+          "detections": 19,
+          "lab_only": 0.737,
+          "with_other_places": 1.0
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
       },
       "datasets": [
-        "tampere"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 11,
-        "synthetic": 0
-      },
-      "training_windows": 2368,
-      "native_rate_hz": {
-        "min": 120000000.0,
-        "max": 200000000.0
-      },
+        "lab",
+        "rooms"
+      ]
+    },
+    "carrier": {
+      "name": "Steady tone (carrier)",
+      "tier": "not_tested",
+      "note": "Steady tone (carrier) was not in the test data, so it has no score yet.",
+      "lab": null,
+      "most_confused_with": null,
+      "places": [],
       "training_rate_hz": {
-        "min": 120000000.0,
-        "max": 200000000.0
+        "min": 20000000.0,
+        "max": 20000000.0
       },
-      "licences": {
-        "tampere": "CC BY 4.0"
-      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "cellular": {
+      "name": "Cellular (LTE)",
       "tier": "limited",
-      "note": "Only 2 real test recordings, so its score (57 in 100) is a rough guide, not a promise."
+      "note": "Lab: 100% clean, 61.9% under stress; at places it never trained on: bedroom 37.2% (43), library 50% (20). Most often taken for Noise under stress.",
+      "lab": {
+        "clean_windows": 120,
+        "clean_accuracy": 1.0,
+        "stress_windows": 63,
+        "stress_accuracy": 0.619
+      },
+      "most_confused_with": {
+        "label": "noise",
+        "count": 10,
+        "of": 63
+      },
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "cellular",
+          "label": "LTE",
+          "detections": 43,
+          "lab_only": 0.14,
+          "with_other_places": 0.372
+        },
+        {
+          "place": "library",
+          "class": "cellular",
+          "label": "LTE",
+          "detections": 20,
+          "lab_only": 0.1,
+          "with_other_places": 0.5
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "fm_broadcast": {
+      "name": "FM radio",
+      "tier": "limited",
+      "note": "Lab: 100% clean, 70.8% under stress; at places it never trained on: bedroom 88.6% (448), library 14.7% (34).",
+      "lab": {
+        "clean_windows": 120,
+        "clean_accuracy": 1.0,
+        "stress_windows": 65,
+        "stress_accuracy": 0.708
+      },
+      "most_confused_with": null,
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "fm_broadcast",
+          "label": "FM",
+          "detections": 448,
+          "lab_only": 0.692,
+          "with_other_places": 0.886
+        },
+        {
+          "place": "library",
+          "class": "fm_broadcast",
+          "label": "FM",
+          "detections": 34,
+          "lab_only": 0.059,
+          "with_other_places": 0.147
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "keyfob_ook": {
+      "name": "Key fob or sensor",
+      "tier": "limited",
+      "note": "Lab: 95.2% clean, 87.5% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (QAM) under stress.",
+      "lab": {
+        "clean_windows": 63,
+        "clean_accuracy": 0.952,
+        "stress_windows": 24,
+        "stress_accuracy": 0.875
+      },
+      "most_confused_with": {
+        "label": "qam",
+        "count": 2,
+        "of": 24
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "noise": {
+      "name": "Noise",
+      "tier": "limited",
+      "note": "Lab: 96.8% clean, 98.4% under stress; at places it never trained on: bedroom 72% (1231), library 44.6% (101).",
+      "lab": {
+        "clean_windows": 312,
+        "clean_accuracy": 0.968,
+        "stress_windows": 249,
+        "stress_accuracy": 0.984
+      },
+      "most_confused_with": null,
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "noise",
+          "label": "noise",
+          "detections": 1231,
+          "lab_only": 0.413,
+          "with_other_places": 0.72
+        },
+        {
+          "place": "library",
+          "class": "noise",
+          "label": "noise",
+          "detections": 101,
+          "lab_only": 0.03,
+          "with_other_places": 0.446
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "psk": {
+      "name": "Digital link (PSK)",
+      "tier": "limited",
+      "note": "Lab: 100% clean, 79.5% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (QAM) under stress.",
+      "lab": {
+        "clean_windows": 400,
+        "clean_accuracy": 1.0,
+        "stress_windows": 146,
+        "stress_accuracy": 0.795
+      },
+      "most_confused_with": {
+        "label": "qam",
+        "count": 23,
+        "of": 146
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "qam": {
+      "name": "Digital link (QAM)",
+      "tier": "limited",
+      "note": "Lab: 99.5% clean, 80.3% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (PSK) under stress.",
+      "lab": {
+        "clean_windows": 400,
+        "clean_accuracy": 0.995,
+        "stress_windows": 147,
+        "stress_accuracy": 0.803
+      },
+      "most_confused_with": {
+        "label": "psk",
+        "count": 18,
+        "of": 147
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
     },
     "wifi": {
       "name": "Wi-Fi",
-      "test_recordings": 56,
-      "recall": {
-        "cnn2d_v1_w5": 0.9255,
-        "baseline_lightgbm_v1_w5": 0.9789,
-        "baseline_knn_v1_w5": 0.9613
-      },
-      "best_recall": {
-        "model": "baseline_lightgbm_v1_w5",
-        "recall": 0.9789
-      },
-      "routed_model": "baseline_lightgbm_v1_w5",
-      "tier_recall": 0.9789,
-      "most_confused_with": {
-        "class": "bluetooth",
-        "name": "Bluetooth",
-        "share": 0.0197
-      },
-      "datasets": [
-        "dronerf",
-        "nist_wifi_bt",
-        "tampere"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 372,
-        "synthetic": 0
-      },
-      "training_windows": 44437,
-      "native_rate_hz": {
-        "min": 20000000.0,
-        "max": 120000000.0
-      },
-      "training_rate_hz": {
-        "min": 20000000.0,
-        "max": 120000000.0
-      },
-      "licences": {
-        "dronerf": "CC BY 4.0",
-        "nist_wifi_bt": "NIST open licence (https://www.nist.gov/open/license)",
-        "tampere": "CC BY 4.0"
-      },
-      "tier": "well_tested",
-      "note": "Checked on 56 real test recordings: it recognised Wi-Fi about 98 times in 100."
-    },
-    "bluetooth": {
-      "name": "Bluetooth",
-      "test_recordings": 27,
-      "recall": {
-        "cnn2d_v1_w5": 0.9971,
-        "baseline_lightgbm_v1_w5": 0.978,
-        "baseline_knn_v1_w5": 0.9705
-      },
-      "best_recall": {
-        "model": "cnn2d_v1_w5",
-        "recall": 0.9971
-      },
-      "routed_model": "baseline_lightgbm_v1_w5",
-      "tier_recall": 0.978,
-      "most_confused_with": {
-        "class": "wifi",
-        "name": "Wi-Fi",
-        "share": 0.022
-      },
-      "datasets": [
-        "nist_wifi_bt",
-        "tampere"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 181,
-        "synthetic": 0
-      },
-      "training_windows": 21296,
-      "native_rate_hz": {
-        "min": 30000000.0,
-        "max": 120000000.0
-      },
-      "training_rate_hz": {
-        "min": 30000000.0,
-        "max": 120000000.0
-      },
-      "licences": {
-        "nist_wifi_bt": "NIST open licence (https://www.nist.gov/open/license)",
-        "tampere": "CC BY 4.0"
-      },
-      "tier": "well_tested",
-      "note": "Checked on 27 real test recordings: it recognised Bluetooth about 98 times in 100."
-    },
-    "background": {
-      "name": "Background (no signal)",
-      "test_recordings": 1,
-      "recall": {
-        "cnn2d_v1_w5": 0.9997,
-        "baseline_lightgbm_v1_w5": 0.9992,
-        "baseline_knn_v1_w5": 0.999
-      },
-      "best_recall": {
-        "model": "cnn2d_v1_w5",
-        "recall": 0.9997
-      },
-      "routed_model": "baseline_lightgbm_v1_w5",
-      "tier_recall": 0.9992,
-      "most_confused_with": {
-        "class": "wifi",
-        "name": "Wi-Fi",
-        "share": 0.0008
-      },
-      "datasets": [
-        "dronerf"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 5,
-        "synthetic": 0
-      },
-      "training_windows": 9031,
-      "native_rate_hz": {
-        "min": 20000000.0,
-        "max": 20000000.0
-      },
-      "training_rate_hz": {
-        "min": 20000000.0,
-        "max": 20000000.0
-      },
-      "licences": {
-        "dronerf": "CC BY 4.0"
-      },
       "tier": "limited",
-      "note": "Only 1 real test recording, so its score (100 in 100) is a rough guide, not a promise."
-    },
-    "gnss_jammer": {
-      "name": "GPS jammer",
-      "test_recordings": 2,
-      "recall": {
-        "cnn2d_v1_w5": 0.9991,
-        "baseline_lightgbm_v1_w5": 0.6415,
-        "baseline_knn_v1_w5": 0.8025
+      "note": "Lab: 100% clean, 86.8% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (PSK) under stress.",
+      "lab": {
+        "clean_windows": 60,
+        "clean_accuracy": 1.0,
+        "stress_windows": 38,
+        "stress_accuracy": 0.868
       },
-      "best_recall": {
-        "model": "cnn2d_v1_w5",
-        "recall": 0.9991
-      },
-      "routed_model": "cnn2d_v1_w5",
-      "tier_recall": 0.9991,
       "most_confused_with": {
-        "class": "other_ism",
-        "name": "Other sensors and remotes",
-        "share": 0.0006
+        "label": "psk",
+        "count": 4,
+        "of": 38
       },
-      "datasets": [
-        "gateman",
-        "triangular_l1"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 14,
-        "synthetic": 0
-      },
-      "training_windows": 41283,
-      "native_rate_hz": {
-        "min": 10000000.0,
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
         "max": 20000000.0
       },
-      "training_rate_hz": {
-        "min": 10000000.0,
-        "max": 20000000.0
-      },
-      "licences": {
-        "gateman": "CC BY 4.0",
-        "triangular_l1": "CC BY 4.0"
-      },
-      "tier": "limited",
-      "note": "Only 2 real test recordings, so its score (100 in 100) is a rough guide, not a promise."
-    },
-    "lora": {
-      "name": "LoRa",
-      "test_recordings": 3,
-      "recall": {
-        "cnn2d_v1_w5": 0.59,
-        "baseline_lightgbm_v1_w5": 0.5846,
-        "baseline_knn_v1_w5": 0.6034
-      },
-      "best_recall": {
-        "model": "baseline_knn_v1_w5",
-        "recall": 0.6034
-      },
-      "routed_model": "cnn2d_v1_w5",
-      "tier_recall": 0.59,
-      "most_confused_with": {
-        "class": "other_ism",
-        "name": "Other sensors and remotes",
-        "share": 0.41
-      },
       "datasets": [
-        "loraiq"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 22,
-        "synthetic": 0
-      },
-      "training_windows": 19437,
-      "native_rate_hz": {
-        "min": 250000.0,
-        "max": 500000.0
-      },
-      "training_rate_hz": {
-        "min": 250000.0,
-        "max": 500000.0
-      },
-      "licences": {
-        "loraiq": "CC BY 4.0"
-      },
-      "tier": "limited",
-      "note": "Only 3 real test recordings, so its score (59 in 100) is a rough guide, not a promise."
-    },
-    "pulsed_radar": {
-      "name": "Pulsed radar",
-      "test_recordings": 0,
-      "recall": {
-        "cnn2d_v1_w5": null,
-        "baseline_lightgbm_v1_w5": null,
-        "baseline_knn_v1_w5": null
-      },
-      "best_recall": null,
-      "routed_model": "cnn2d_v1_w5",
-      "tier_recall": null,
-      "most_confused_with": null,
-      "datasets": [
-        "drexel_cbrs_radar"
-      ],
-      "real_or_simulated": "simulated",
-      "recordings": {
-        "real": 0,
-        "synthetic": 777
-      },
-      "training_windows": 19535,
-      "native_rate_hz": {
-        "min": 10000000.0,
-        "max": 10000000.0
-      },
-      "training_rate_hz": {
-        "min": 10000000.0,
-        "max": 10000000.0
-      },
-      "licences": {
-        "drexel_cbrs_radar": "CC BY 4.0"
-      },
-      "tier": "not_tested",
-      "note": "No real test recordings: Pulsed radar was only simulated, so we cannot say how well it works in the field."
-    },
-    "other_ism": {
-      "name": "Other sensors and remotes",
-      "test_recordings": 50,
-      "recall": {
-        "cnn2d_v1_w5": 0.918,
-        "baseline_lightgbm_v1_w5": 0.9385,
-        "baseline_knn_v1_w5": 0.8583
-      },
-      "best_recall": {
-        "model": "baseline_lightgbm_v1_w5",
-        "recall": 0.9385
-      },
-      "routed_model": "cnn2d_v1_w5",
-      "tier_recall": 0.918,
-      "most_confused_with": {
-        "class": "lora",
-        "name": "LoRa",
-        "share": 0.082
-      },
-      "datasets": [
-        "rtl_433"
-      ],
-      "real_or_simulated": "real",
-      "recordings": {
-        "real": 333,
-        "synthetic": 0
-      },
-      "training_windows": 21021,
-      "native_rate_hz": {
-        "min": 250000.0,
-        "max": 2560000.0
-      },
-      "training_rate_hz": {
-        "min": 250000.0,
-        "max": 2560000.0
-      },
-      "licences": {
-        "rtl_433": "none stated (used by decision of Odon, Nov 12 2026; not cleared for redistribution)"
-      },
-      "tier": "well_tested",
-      "note": "Checked on 50 real test recordings: it recognised Other sensors and remotes about 92 times in 100.",
-      "licence_warning": {
-        "text": "Training data not licensed for sharing; being replaced.",
-        "datasets": [
-          "rtl_433"
-        ],
-        "licences": {
-          "rtl_433": "none stated (used by decision of Odon, Nov 12 2026; not cleared for redistribution)"
-        },
-        "issues": {
-          "rtl_433": "https://github.com/merbanan/rtl_433_tests/issues/279"
-        }
-      }
+        "lab"
+      ]
     }
   },
-  "datasets": {
-    "drexel_cbrs_radar": {
-      "real_or_simulated": "simulated",
-      "licence": "CC BY 4.0",
-      "open_licence": true,
-      "classes": [
-        "pulsed_radar"
-      ]
-    },
-    "dronerf": {
+  "unknown": "Below 0.52 confidence, the answer is unknown instead of a guess.",
+  "datasets": [
+    {
+      "id": "lab",
+      "name": "RadioHound lab recordings",
+      "what": "A signal generator played each class into a HackRF, one signal at a time, in a lab channel.",
       "real_or_simulated": "real",
-      "licence": "CC BY 4.0",
-      "open_licence": true,
-      "classes": [
-        "background",
-        "wifi"
-      ]
+      "recorded_by": "the team",
+      "licence": "Team-recorded; ours to share",
+      "open_licence": true
     },
-    "gateman": {
+    {
+      "id": "rooms",
+      "name": "Room recordings",
+      "what": "The HackRF listening in real places, labelled by Argus's reference rules (pipeline/signal_rules.py).",
       "real_or_simulated": "real",
-      "licence": "CC BY 4.0",
+      "recorded_by": "the team",
+      "licence": "Team-recorded; ours to share",
       "open_licence": true,
-      "classes": [
-        "gnss_jammer"
-      ]
-    },
-    "loraiq": {
-      "real_or_simulated": "real",
-      "licence": "CC BY 4.0",
-      "open_licence": true,
-      "classes": [
-        "lora"
-      ]
-    },
-    "nist_wifi_bt": {
-      "real_or_simulated": "real",
-      "licence": "NIST open licence (https://www.nist.gov/open/license)",
-      "open_licence": true,
-      "classes": [
-        "bluetooth",
-        "wifi"
-      ]
-    },
-    "rtl_433": {
-      "real_or_simulated": "real",
-      "licence": "none stated (used by decision of Odon, Nov 12 2026; not cleared for redistribution)",
-      "open_licence": false,
-      "classes": [
-        "other_ism"
-      ],
-      "issue": "https://github.com/merbanan/rtl_433_tests/issues/279"
-    },
-    "tampere": {
-      "real_or_simulated": "real",
-      "licence": "CC BY 4.0",
-      "open_licence": true,
-      "classes": [
-        "bluetooth",
-        "drone_link",
-        "wifi"
-      ]
-    },
-    "triangular_l1": {
-      "real_or_simulated": "real",
-      "licence": "CC BY 4.0",
-      "open_licence": true,
-      "classes": [
-        "gnss_jammer"
-      ]
+      "note": "No cellular IQ is stored: phone-network recordings are measured, not kept."
     }
+  ],
+  "previous_model": {
+    "name": "Odon's wave-5 classifiers (mod-classifier/)",
+    "model": "cnn2d_v1_w5",
+    "window_accuracy": 0.9144,
+    "test_windows": 34488,
+    "created": "2026-11-13T02:03:23+00:00",
+    "note": "Trained and tested on public and lab datasets, not on our own places. No longer used by the demo.",
+    "file": "data/context/model_reliability_w5.json"
+  },
+  "sources": {
+    "meta": "models/signal-classifier/meta.json",
+    "report": "finetune/README.md"
   }
 }

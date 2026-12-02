@@ -104,6 +104,7 @@ def test_priority_order_matches_the_spec():
         "gnss_band_signal",
         "distress_beacon",
         "unexpected_drone_link",
+        "unauthorized_device",
         "ais_band_anomaly",
         "protected_band_activity",
         "restricted",

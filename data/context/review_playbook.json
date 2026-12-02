@@ -63,6 +63,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -113,6 +114,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -175,6 +177,65 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "unauthorized_device",
+      "title": "Device not on the list",
+      "title_by_profile": {
+        "commercial_ship": "Not on the ship's list",
+        "military_site_survey": "Not on the site's list"
+      },
+      "urgency": "soon",
+      "raise_after_s": {
+        "seconds": 600,
+        "urgency": "urgent"
+      },
+      "triggers": [
+        "classifier: wifi or bluetooth (Wi-Fi only when Wi-Fi frames are confirmed)",
+        "an authorised-devices list was added, and the device is not on it"
+      ],
+      "detected": {
+        "commercial_ship": "Argus hears a {device} device at {frequency} that is not on the ship's list of authorised devices.",
+        "military_site_survey": "Argus hears a {device} device at {frequency} that is not on the site's list of authorised devices."
+      },
+      "do_now": {
+        "commercial_ship": [
+          "Find the device.",
+          "Check it is authorised.",
+          "Report it to the officer of the watch."
+        ],
+        "military_site_survey": [
+          "Find the device.",
+          "Check it is authorised.",
+          "Report it to your team leader."
+        ]
+      },
+      "dont": [
+        "Do not jam or switch off someone else's device. Argus only listens.",
+        "Do not assume it is hostile: visitors' phones and new equipment are common."
+      ],
+      "why_it_matters": "An unknown router or tracker on board or on site can leak positions or data, or carry an unapproved satellite link.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -222,6 +283,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -267,6 +329,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -312,6 +375,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -358,6 +422,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -403,6 +468,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",
@@ -446,6 +512,7 @@
         "frequency",
         "bandwidth",
         "strength_vs_noise",
+        "distance",
         "pattern",
         "first_seen",
         "duration",

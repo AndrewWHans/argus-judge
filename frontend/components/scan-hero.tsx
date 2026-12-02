@@ -5,12 +5,13 @@ import { FileAudioIcon, RadarIcon } from "lucide-react";
 
 import { LocationLine } from "@/components/location-line";
 import { RecordingPanel } from "@/components/added-files";
+import { FrequencyStrip } from "@/components/frequency-strip";
 import { PipelineView } from "@/components/pipeline-view";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import { useAnalysis } from "@/hooks/use-analysis";
 import { useProfile } from "@/hooks/use-profile";
-import { useT, type MessageKey } from "@/lib/i18n";
-import { formatHz } from "@/lib/pipeline-trace";
+import { useT } from "@/lib/i18n";
+import { frequencyText, LEVEL_DOT, likelyKey } from "@/lib/level-style";
 import { scanInputs } from "@/lib/laya-files";
 import { filledFields } from "@/lib/review";
 import { LEVEL_LABEL, logText, type Level, type RiskSummary } from "@/lib/risk";
@@ -31,40 +32,7 @@ type Scene = {
 
 type Heard = { id: string; kind?: string; title?: string; level?: Level; frequency_hz: number | null; range?: string | null };
 
-/** Dot colour per risk level, the same as the report's colour bar. */
-export const LEVEL_DOT: Record<Level | "none", string> = {
-  urgent: "bg-rose-500",
-  soon: "bg-amber-400",
-  log: "bg-sky-400",
-  normal: "bg-emerald-500",
-  none: "bg-muted-foreground",
-};
-
-/** A likely match, worded as a guess: the site check reads frequency and width, not content. */
-const LIKELY_BY_KIND: Record<string, MessageKey> = {
-  "Wi-Fi & Bluetooth": "likely.wifi",
-  Drones: "likely.drone",
-  GPS: "likely.gps",
-  Aircraft: "likely.aircraft",
-  Radar: "likely.radar",
-  "Phone networks": "likely.phone",
-  "Sensors & gadgets": "likely.sensor",
-  "Radio stations": "likely.station",
-  "Ham radio": "likely.ham",
-  "Mystery signals": "likely.mystery",
-  "Ships & boats": "likely.ship",
-  "Satellite links": "likely.satellite",
-  "Distress beacons": "likely.beacon",
-  Jamming: "likely.jamming",
-};
-
-export function likelyKey(signal: { kind?: string; title?: string }): MessageKey {
-  if (signal.title === "Something on GPS") return "likely.gps";
-  if (signal.title === "On the restricted list") return "likely.restricted";
-  if (signal.title === "Known at this site") return "likely.known";
-  if (!signal.kind) return "likely.signal";
-  return LIKELY_BY_KIND[signal.kind] ?? "likely.mystery";
-}
+export { frequencyText, LEVEL_DOT, likelyKey } from "@/lib/level-style";
 
 /** Elapsed milliseconds since scanning started, updated every frame while scanning. */
 function useElapsed(active: boolean) {
@@ -120,9 +88,6 @@ function useScene(): Scene | null {
   return scene;
 }
 
-export const frequencyText = (item: { frequency_hz: number | null; range?: string | null }) =>
-  item.range ?? (item.frequency_hz ? formatHz(item.frequency_hz) : "");
-
 /**
  * The front page: one Scan button, then the scan as it happens: seven stages with how far
  * each has got, what Argus is thinking as a growing log, and the signals heard so far.
@@ -138,6 +103,8 @@ export const ScanHero: FC<{
   const { t, language } = useT();
   const scene = useScene();
   const [recording, setRecording] = useState(false);
+  // A dot clicked on the strip: that signal is highlighted in Heard so far.
+  const [picked, setPicked] = useState<string | null>(null);
   const setScanMinMs = useAnalysis((s) => s.setScanMinMs);
   const elapsed = useElapsed(scanning);
 
@@ -204,6 +171,21 @@ export const ScanHero: FC<{
         </div>
       </div>
 
+      {scanning && (
+        // Each dot appears the moment its signal joins Heard so far; the newest carries the label.
+        <FrequencyStrip
+          signals={heard.map((signal) => ({
+            id: signal.id,
+            frequency_hz: signal.frequency_hz,
+            level: signal.level,
+            label: `${t(likelyKey(signal))} · ${frequencyText(signal)}`,
+          }))}
+          newestId={heard[0]?.id ?? null}
+          selectedId={picked}
+          onSelect={(id) => setPicked((current) => (current === id ? null : id))}
+        />
+      )}
+
       <PipelineView counts={counts} total={entries.length} active={scanning} />
 
       {scanning && (
@@ -234,7 +216,11 @@ export const ScanHero: FC<{
               {heard.map((signal) => (
                 <li
                   key={signal.id}
-                  className="fade-in slide-in-from-top-1 animate-in flex items-center gap-2 text-sm duration-500 motion-reduce:animate-none"
+                  aria-current={signal.id === picked ? "true" : undefined}
+                  className={cn(
+                    "fade-in slide-in-from-top-1 animate-in -mx-1.5 flex items-center gap-2 rounded-md px-1.5 text-sm duration-500 motion-reduce:animate-none",
+                    signal.id === picked && "bg-muted ring-foreground/40 ring-1",
+                  )}
                 >
                   <span aria-hidden className={cn("size-2 shrink-0 rounded-full", LEVEL_DOT[signal.level ?? "none"])} />
                   <span className="min-w-0 truncate">{t(likelyKey(signal))}</span>

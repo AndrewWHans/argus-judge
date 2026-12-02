@@ -179,21 +179,22 @@ def test_committed_files_match_a_fresh_build(tmp_path):
     if not build.MANIFEST.exists():
         pytest.skip("mod-classifier manifest not present")
     build.main(["--out", str(tmp_path)])
-    for name in ("model_reliability.json", "radios.json"):
+    for name in ("model_reliability_w5.json", "radios_w5.json"):
         fresh = json.loads((tmp_path / name).read_text(encoding="utf-8"))
         committed = json.loads((ROOT / "data" / "context" / name).read_text(encoding="utf-8"))
         assert fresh == committed, f"data/context/{name} is stale: rerun python scripts/build_reliability.py"
 
 
+
 def test_committed_reliability_has_the_expected_tiers():
-    classes = json.loads(reliability.RELIABILITY_FILE.read_text(encoding="utf-8"))["classes"]
+    classes = json.loads(reliability.RELIABILITY_W5_FILE.read_text(encoding="utf-8"))["classes"]
     assert classes["wifi"]["tier"] == "well_tested"
     assert classes["pulsed_radar"]["tier"] == "not_tested"
     assert all(entry["tier"] in reliability.TIERS for entry in classes.values())
 
 
 def test_committed_known_issues_name_their_source_and_a_valid_status():
-    issues = reliability.load_known_issues()
+    issues = reliability.load_known_issues(reliability.KNOWN_ISSUES_W5_FILE)
     assert issues["source"] == "Gabriel's wave 5 data audit, 2026-11-16"
     ids = [issue["id"] for issue in issues["issues"]]
     assert len(ids) == len(set(ids)) == 6
@@ -209,7 +210,8 @@ def test_known_issues_missing_file_is_none(tmp_path):
 # --- describe() and context.py ----------------------------------------------
 
 
-DATA = reliability.load()
+# The wave-5 files: their classes (LoRa, other_ism) and three radios exercise every rule.
+DATA = reliability._load(reliability.RELIABILITY_W5_FILE, reliability.RADIOS_W5_FILE)
 
 
 def test_describe_gives_tier_and_note_and_radio_check_when_the_rate_is_known():
@@ -248,19 +250,20 @@ def test_site_report_is_unchanged_without_signal_class():
 
 
 def test_site_report_adds_reliability_only_to_classified_signals():
-    report = build_site_report(rows({"a": {"signal_class": "wifi", "sample_rate_hz": 20e6}}))
+    report = build_site_report(rows({"a": {"signal_class": "bluetooth", "sample_rate_hz": 20e6}}))
     by_id = {item["id"]: item for item in report["signals"]}
     assert by_id["a"]["classifier"]["tier"] == "well_tested"
-    assert by_id["a"]["classifier"]["compatibility"]["status"] == "supported"
+    # The room-trained model lists no usual widths, so no radio check by width.
+    assert "compatibility" not in by_id["a"]["classifier"]
     assert "classifier" not in by_id["b"]
 
 
 def test_chat_context_says_how_far_to_trust_each_class():
     text = build_context(
-        {"knowledge": "k", "data": "d"}, {}, rows({"a": {"signal_class": "drone_link"}, "b": {"signal_class": "drone_link"}}), 2
+        {"knowledge": "k", "data": "d"}, {}, rows({"a": {"signal_class": "cellular"}, "b": {"signal_class": "cellular"}}), 2
     )
     assert "Signal classifier" in text
-    assert "- drone_link (a, b): limited." in text
+    assert "- cellular (a, b): limited." in text
     assert "a hint, not a finding" in text
 
 
@@ -337,5 +340,5 @@ def test_licence_warning_clears_when_the_training_data_is_open():
 
 
 def test_committed_reliability_warns_only_about_other_ism():
-    classes = json.loads(reliability.RELIABILITY_FILE.read_text(encoding="utf-8"))["classes"]
+    classes = json.loads(reliability.RELIABILITY_W5_FILE.read_text(encoding="utf-8"))["classes"]
     assert [name for name, entry in classes.items() if "licence_warning" in entry] == ["other_ism"]

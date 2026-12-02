@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 RELIABILITY_FILE = ROOT / "data" / "context" / "model_reliability.json"
 RADIOS_FILE = ROOT / "data" / "context" / "radios.json"
 KNOWN_ISSUES_FILE = ROOT / "data" / "context" / "known_issues.json"
+# The previous model, Odon's wave-5 classifiers (mod-classifier/, scripts/build_reliability.py).
+RELIABILITY_W5_FILE = ROOT / "data" / "context" / "model_reliability_w5.json"
+RADIOS_W5_FILE = ROOT / "data" / "context" / "radios_w5.json"
+KNOWN_ISSUES_W5_FILE = ROOT / "data" / "context" / "known_issues_w5.json"
 
 WELL_TESTED = "well_tested"
 LIMITED = "limited"

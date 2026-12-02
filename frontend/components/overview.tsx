@@ -1,0 +1,203 @@
+"use client";
+
+import { useEffect, useState, type FC } from "react";
+import { Loader2Icon, MessageSquareIcon, PlayIcon, SquareIcon } from "lucide-react";
+
+import { ReportActions } from "@/components/added-files";
+import { PacketView, usePacketView } from "@/components/packet";
+import { ScanHero } from "@/components/scan-hero";
+import { SiteReport } from "@/components/site-report";
+import { Button } from "@/components/ui/button";
+import { useAnalysis, type AnalysisSummary, type SiteReport as SiteReportData } from "@/hooks/use-analysis";
+import { useChatPanel } from "@/hooks/use-chat-panel";
+import { useCurrentReport } from "@/hooks/use-current-report";
+import { useLive } from "@/hooks/use-live";
+import { useProfile } from "@/hooks/use-profile";
+import { useT } from "@/lib/i18n";
+import { locationFromSummary } from "@/lib/packet";
+import { formatDuration } from "@/lib/signals";
+import { cn } from "@/lib/utils";
+
+/** A second's tick while listening, for the "listening for" clock. */
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+/** One line under the title: where, what area, how, for how long, and how many signals. */
+const HeaderLine: FC<{ report: SiteReportData | null }> = ({ report }) => {
+  const { t } = useT();
+  const fields = useProfile((s) => (s.active ? (s.fields[s.active] ?? {}) : {}));
+  const listening = useLive((s) => s.snapshot.listening);
+  const startedAt = useLive((s) => s.snapshot.started_at);
+  const now = useNow(listening);
+  const signals = report?.risk?.signals.length ?? report?.total ?? 0;
+  const parts = [
+    fields.ship_name || report?.site || t("scan.thisSite"),
+    fields.region,
+    fields.mode || fields.site_type,
+    listening && startedAt ? t("overview.listeningFor", { time: formatDuration(now - Date.parse(startedAt)) }) : t("overview.notListening"),
+    t(signals === 1 ? "overview.signals.one" : "overview.signals.other", { n: signals }),
+  ].filter(Boolean);
+  return (
+    <p className="text-muted-foreground mt-1 text-sm" lang="en">
+      {parts.join(" · ")}
+    </p>
+  );
+};
+
+/** Listen live (the HackRF, or the saved recordings when Replay was picked on the RF expert page), Stop, Chat. */
+const LiveControls: FC = () => {
+  const { t } = useT();
+  const listening = useLive((s) => s.snapshot.listening);
+  const starting = useLive((s) => s.starting);
+  const start = useLive((s) => s.start);
+  const stop = useLive((s) => s.stop);
+  const requestError = useLive((s) => s.requestError);
+  const radioError = useLive((s) => s.snapshot.error);
+  const showChat = useChatPanel((s) => s.show);
+  const unread = useChatPanel((s) => s.unread);
+  const message = requestError ?? radioError;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {listening ? (
+          <Button variant="outline" size="sm" onClick={() => void stop()}>
+            <SquareIcon data-icon="inline-start" className="fill-current" />
+            {t("overview.stop")}
+          </Button>
+        ) : (
+          <Button size="sm" onClick={() => void start()} disabled={starting}>
+            {starting ? (
+              <Loader2Icon data-icon="inline-start" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <PlayIcon data-icon="inline-start" />
+            )}
+            {t("overview.listen")}
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={showChat} className="relative">
+          <MessageSquareIcon data-icon="inline-start" />
+          {t("overview.chat")}
+          {unread && <span aria-hidden className="bg-status-live absolute -top-1 -right-1 size-2.5 rounded-full" />}
+        </Button>
+      </div>
+      {message && (
+        <p role="alert" className="text-sm text-rose-400">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+};
+
+/** The live report as a summary, so Package for HQ and Add data work on it as on a scan. */
+function liveSummary(report: SiteReportData, device: string): AnalysisSummary {
+  return {
+    knowledge_name: "",
+    data_name: `Live: ${device}`,
+    observations: report.total,
+    total_rows: report.total,
+    row_offset: 0,
+    questions: [],
+    low_confidence: 0,
+    seconds: 0,
+    site_report: report,
+  };
+}
+
+/**
+ * The executive view: one line on where and how long, then what needs doing, ordered by risk,
+ * from the live radio while it listens, otherwise from the last scan or recording.
+ */
+export const Overview: FC = () => {
+  const { t } = useT();
+  const running = useAnalysis((s) => s.running);
+  const summary = useAnalysis((s) => s.summary);
+  const error = useAnalysis((s) => s.error);
+  const scan = useAnalysis((s) => s.scan);
+  const scanning = useAnalysis((s) => s.scanning);
+  const showLastResult = useAnalysis((s) => s.showLastResult);
+  const replay = useAnalysis((s) => s.replay);
+  const listening = useLive((s) => s.snapshot.listening);
+  const device = useLive((s) => s.snapshot.device?.name ?? s.snapshot.describe ?? "the radio");
+  const opened = usePacketView((s) => s.opened);
+  const closePacket = usePacketView((s) => s.close);
+  const chatOpen = useChatPanel((s) => s.open);
+  const current = useCurrentReport();
+  const sweeping = running || scanning;
+
+  let body;
+  if (opened && !sweeping) {
+    // A packet opened at HQ: shown on its own until closed, never mixed with this computer's result.
+    body = <PacketView packet={opened.packet} report={opened.report} onClose={closePacket} />;
+  } else if (sweeping) {
+    body = <ScanHero scanning onScan={() => undefined} error={error} />;
+  } else if (current?.source === "live") {
+    body = (
+      <SiteReport
+        report={current.report}
+        actions={<ReportActions summary={liveSummary(current.report, device)} />}
+        reviewable
+      />
+    );
+  } else if (current?.source === "scan" && summary) {
+    body = (
+      <>
+        <div className="text-muted-foreground -mb-2 flex flex-wrap items-center gap-x-3 text-xs">
+          {/* Scans the same source again (demo scene or recording) with the files added so far. */}
+          <button type="button" onClick={() => void scan()} className="text-foreground underline-offset-2 hover:underline">
+            {t("scan.again")}
+          </button>
+        </div>
+        <SiteReport
+          report={current.report}
+          location={locationFromSummary(summary)}
+          actions={<ReportActions summary={summary} />}
+          reviewable
+          onReplay={() => void replay()}
+        />
+        <p className="text-muted-foreground text-sm">{t("report.ask", { n: summary.observations })}</p>
+      </>
+    );
+  } else if (listening) {
+    body = (
+      <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
+        <Loader2Icon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+        {t("overview.waiting")}
+      </p>
+    );
+  } else {
+    body = (
+      <ScanHero
+        scanning={false}
+        onScan={() => {
+          closePacket();
+          // The big button plays the demo scene: the backup when the HackRF is not there.
+          void scan("scene");
+        }}
+        onShowLast={summary ? showLastResult : undefined}
+        error={error}
+      />
+    );
+  }
+
+  return (
+    // With the chat open on a wide screen, the page makes room for it instead of hiding under it.
+    <div className={cn(chatOpen && "lg:pr-[420px]")}>
+      <main className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
+        <div>
+          <h1 className="text-2xl font-medium tracking-tight">{t("nav.overview")}</h1>
+          <HeaderLine report={current?.report ?? null} />
+        </div>
+        <LiveControls />
+        {body}
+      </main>
+    </div>
+  );
+};

@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { EMPTY_SAVED, parseSaved, type Profile, type ProfileFields, type SavedProfile } from "@/lib/review";
 
 const STORAGE_KEY = "argus.profile";
+/** Everything this app keeps in the browser starts with this ("/?fresh=1" clears it all). */
+const STORAGE_PREFIX = "argus.";
 
 type ProfileState = SavedProfile & {
   /** The saved choice has been read (false during the first render, so the app does not flash). */
@@ -12,12 +14,15 @@ type ProfileState = SavedProfile & {
   /** The roles from GET /profiles, once loaded. */
   profiles: Profile[] | null;
   loadError: boolean;
-  restore: () => void;
+  /** Read the saved choice. With `fresh`, forget everything Argus saved in this browser first. */
+  restore: (fresh?: boolean) => void;
   load: () => Promise<void>;
   /** Sign in as a role with its setup answers. */
   choose: (profile: string, fields: ProfileFields) => void;
   /** Back to the sign-in page. The answers stay, so switching back is quick. */
   switchRole: () => void;
+  /** Forget the role and every answer, and go back to the sign-in page. */
+  signOut: () => void;
   /** The setup screen is open for the signed-in role ("Edit setup"). */
   editing: boolean;
   editSetup: () => void;
@@ -44,9 +49,14 @@ export const useProfile = create<ProfileState>((set, get) => ({
   profiles: null,
   loadError: false,
 
-  restore: () => {
+  restore: (fresh = false) => {
     let saved = EMPTY_SAVED;
     try {
+      if (fresh) {
+        for (const key of Object.keys(window.localStorage)) {
+          if (key.startsWith(STORAGE_PREFIX)) window.localStorage.removeItem(key);
+        }
+      }
       saved = parseSaved(window.localStorage.getItem(STORAGE_KEY));
     } catch {
       // Storage unavailable: start signed out.
@@ -76,6 +86,15 @@ export const useProfile = create<ProfileState>((set, get) => ({
     const next = { active: null, fields: get().fields };
     set({ ...next, editing: false });
     save(next);
+  },
+
+  signOut: () => {
+    set({ ...EMPTY_SAVED, editing: false });
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Storage unavailable: nothing was kept.
+    }
   },
 
   editing: false,

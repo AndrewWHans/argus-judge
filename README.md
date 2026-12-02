@@ -118,12 +118,13 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `POST /live/stop` | Stops listening |
 | `GET /live/device?source=radio` | The HackRF (serial, firmware, sample rate, gain) or why it cannot be found; `source=replay` describes the saved recordings. While listening, the device in use |
 | `GET /live/history` | The last 80 spectra per stop, newest first, for the waterfall |
-| `GET /live` | What has been heard: per frequency, the spectrum, the latest signals and the labels over the last 5 passes, plus the alerts (`pipeline/live_alerts.py`). Each result also becomes the current result for the chat |
+| `GET /live` | What has been heard: per frequency, the spectrum, the latest signals and the labels over the last 5 passes, plus the alerts (`pipeline/live_alerts.py`). Each result also becomes the current result for the chat. Its `report` is the live risk report for the signed-in role (`pipeline/live_risk.py`): the Overview's |
 | `GET /context` | The current result as the text the chat model answers from, and whether a run is in progress |
 | `DELETE /context` | Forgets the current result and the stored files |
 | `GET /health` | Answers `{"status": "ok"}` |
 | `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
 | `POST /contacts` | Takes `{"profile", "fields"}` and returns who that role's review cards will call, in order, for the setup screen's preview |
+| `POST /live/role` | Takes `{"profile", "setup", "emitters"}`: who is listening and the site's authorised-devices list. The live risk report is rebuilt with them (`/live/start` takes the same) |
 | `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
 
 `/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `/scan` and `POST /scene` also take added files: `data` (recordings: data files or rtl_power / hackrf_sweep CSVs, added to the scene's signals or scanned alone with `"scene": null`), `knowledge` (Laya question files, replacing the built-in ones) and `emitters` (lists of the site's known emitters, which the site check counts as normal; see `pipeline/uploads.py`). `GET /scene` takes the profile and site answers as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, the risk summary and the scan pace, for the Scan page. A result's `site_report.risk` is the scan ordered by risk (`pipeline/risk.py`).
@@ -142,6 +143,7 @@ One result is kept at a time, in memory. A second run started while one is going
 | Observations per run | `MAX_OBSERVATIONS` in `pipeline/inputs.py` | 100 |
 | Site profile for the site check | `ARGUS_SITE` environment variable (a site file) | `data/context/site.json` |
 | Recordings for Replay | `ARGUS_REPLAY_DIR` environment variable (a folder of `.sigmf-meta` files) | `mod-classifier/captures/2026-12-02-room-night` |
+| Let the chat model reword review cards | `ARGUS_POLISH` environment variable (`1` to switch on) | off |
 | Longest wait for the chat model to reword a review card | `ARGUS_POLISH_TIMEOUT_S` environment variable, in seconds | 30 |
 | How long a demo scan plays on the Scan page | `ARGUS_SCAN_PACE` environment variable, in seconds (3 to 120) | 18 |
 

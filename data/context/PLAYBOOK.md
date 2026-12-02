@@ -12,6 +12,12 @@ Teams surveying a base, forward site or critical infrastructure before or during
 
 Setup at login: Site type, Region, Unit spectrum manager / S6 phone, Team leader phone.
 
+### RF expert
+
+Technical analysts who read the live spectrum, the waterfall and each device in detail. Cards use the military survey's wording; the contact is the unit spectrum manager / S6. Starts on the RF expert page.
+
+Setup at login: Region, Unit spectrum manager / S6 phone.
+
 ### Commercial ship
 
 Bridge teams and security officers on merchant ships, in port or underway.
@@ -113,6 +119,32 @@ Triggered by: classifier: drone_link; judge: wifi-hopping; site check: drone_lin
 *Don't:* Do not try to jam or interfere with the drone. Argus cannot tell where the drone is or who flies it.
 
 *Why it matters:* Small drones are used for surveillance and attacks. The link is often the first sign one is nearby.
+
+### Device not on the list (Check soon; Act now after 10 minutes)
+
+Triggered by: a Wi-Fi or Bluetooth device the classifier named (Wi-Fi only with confirmed Wi-Fi frames), when an authorised-devices list was added and the device is not on it. Titled "Not on the ship's list" or "Not on the site's list".
+
+**Military site survey**
+
+- *Detected:* Argus hears a {device} device at {frequency} that is not on the site's list of authorised devices.
+- *Do this now:*
+    1. Find the device.
+    2. Check it is authorised.
+    3. Report it to your team leader.
+
+**Commercial ship**
+
+- *Detected:* Argus hears a {device} device at {frequency} that is not on the ship's list of authorised devices.
+- *Do this now:*
+    1. Find the device.
+    2. Check it is authorised.
+    3. Report it to the officer of the watch.
+
+If its network name or maker matches Starlink or SpaceX, the card adds "It looks like a Starlink router."
+
+*Don't:* Do not jam or switch off someone else's device. Argus only listens. Do not assume it is hostile: visitors' phones and new equipment are common.
+
+*Why it matters:* An unknown router or tracker on board or on site can leak positions or data, or carry an unapproved satellite link.
 
 ### Possible distress beacon (Act now)
 

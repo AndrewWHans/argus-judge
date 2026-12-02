@@ -3,11 +3,8 @@
 import { ArrowLeftIcon, ChevronRightIcon, Loader2Icon, MessageSquareIcon, PlayIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import eagleIcon from "@/app/eagle_icon.png";
-import { ChatPanel, ChatProvider } from "@/components/chat-panel";
 import { AlertCards, ExampleAlertShortcut, ExampleAlertToggle } from "@/components/monitor/alerts";
 import { AroundYou } from "@/components/monitor/around-you";
-import { AutoExplain } from "@/components/monitor/auto-explain";
 import { DeviceCard } from "@/components/monitor/device-card";
 import { StatusHero } from "@/components/monitor/status-hero";
 import { PAD, SpectrumPanorama } from "@/components/monitor/spectrum-panorama";
@@ -15,7 +12,7 @@ import { Waterfall } from "@/components/monitor/waterfall";
 import { StopList } from "@/components/stop-list";
 import { Button } from "@/components/ui/button";
 import { useChatPanel } from "@/hooks/use-chat-panel";
-import { IDLE_POLL_MS, LISTENING_POLL_MS, useDevice, useLive } from "@/hooks/use-live";
+import { useDevice, useLive } from "@/hooks/use-live";
 import { formatDuration, formatFrequency } from "@/lib/signals";
 import { cn } from "@/lib/utils";
 
@@ -41,28 +38,6 @@ function Panel({
       {children}
     </section>
   );
-}
-
-/** Keep the snapshot fresh (fast while listening) and the device card current while idle. */
-function Poll() {
-  const listening = useLive((s) => s.snapshot.listening);
-  const refresh = useLive((s) => s.refresh);
-  const refreshDevice = useLive((s) => s.refreshDevice);
-
-  useEffect(() => {
-    void refresh();
-    const id = setInterval(() => void refresh(), listening ? LISTENING_POLL_MS : IDLE_POLL_MS);
-    return () => clearInterval(id);
-  }, [listening, refresh]);
-
-  useEffect(() => {
-    if (listening) return;
-    void refreshDevice();
-    const id = setInterval(() => void refreshDevice(), 5000);
-    return () => clearInterval(id);
-  }, [listening, refreshDevice]);
-
-  return null;
 }
 
 function Status() {
@@ -130,7 +105,8 @@ function ReceiverPill() {
   );
 }
 
-function Header() {
+/** The RF expert page's controls: receiver, status, Radio or Replay, Listen or Stop, Chat. */
+function Controls() {
   const listening = useLive((s) => s.snapshot.listening);
   const starting = useLive((s) => s.starting);
   const start = useLive((s) => s.start);
@@ -139,10 +115,8 @@ function Header() {
   const unread = useChatPanel((s) => s.unread);
 
   return (
-    <header className="border-border bg-background/95 sticky top-0 z-20 border-b backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 sm:px-6">
-        <img src={eagleIcon.src} alt="" width={24} height={24} className="h-6 w-auto select-none" draggable={false} />
-        <span className="text-base font-semibold tracking-tight">Argus</span>
+    <div className="border-border border-b">
+      <div className="mx-auto flex h-12 max-w-[1600px] items-center gap-3 px-4 sm:px-6">
         <ReceiverPill />
         <div className="ml-auto flex items-center gap-2">
           <Status />
@@ -165,7 +139,7 @@ function Header() {
           </Button>
         </div>
       </div>
-    </header>
+    </div>
   );
 }
 
@@ -271,21 +245,17 @@ function Body() {
 }
 
 /**
- * The main page, for people who are not radio experts: how things are (one status), what
- * needs a look (alert cards), what is around (plain cards), a live spectrum, and the chat,
- * which explains by itself after the first round. The technical views are folded away.
+ * Gabriel's live monitor, the RF expert page: how things are (one status), what needs a
+ * look (alert cards), what is around (device cards), the live spectrum, and the waterfall
+ * and every frequency under Technical details. The app shell owns polling (LiveSync), the
+ * chat panel and the navigation bar.
  */
 export function Monitor() {
   return (
-    <ChatProvider>
-      <Poll />
+    <div className="bg-background text-foreground">
       <ExampleAlertShortcut />
-      <AutoExplain />
-      <div className="bg-background text-foreground min-h-dvh">
-        <Header />
-        <Body />
-      </div>
-      <ChatPanel />
-    </ChatProvider>
+      <Controls />
+      <Body />
+    </div>
   );
 }

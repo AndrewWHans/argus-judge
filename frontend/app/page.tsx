@@ -1,5 +1,5 @@
-import { Monitor } from "@/components/monitor/monitor";
+import { AppShell } from "@/components/app-shell";
 
 export default function Home() {
-  return <Monitor />;
+  return <AppShell />;
 }

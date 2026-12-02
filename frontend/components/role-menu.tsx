@@ -7,7 +7,7 @@ import { useProfile } from "@/hooks/use-profile";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-/** The signed-in role as a chip at the top right, with Switch role and Edit setup. */
+/** The signed-in role as a chip at the top right, with Edit setup, Switch role and Sign out. */
 export const RoleMenu: FC = () => {
   const { t } = useT();
   const active = useProfile((s) => s.active);
@@ -15,6 +15,7 @@ export const RoleMenu: FC = () => {
   const load = useProfile((s) => s.load);
   const switchRole = useProfile((s) => s.switchRole);
   const editSetup = useProfile((s) => s.editSetup);
+  const signOut = useProfile((s) => s.signOut);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const label = profiles?.find((profile) => profile.id === active)?.label ?? active ?? "";
@@ -59,29 +60,27 @@ export const RoleMenu: FC = () => {
         <ChevronDownIcon aria-hidden className={cn("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
       </button>
       {open && (
-        <div role="menu" className="bg-popover absolute right-0 z-20 mt-1.5 w-44 rounded-lg border p-1 shadow-lg">
-          <button
-            type="button"
-            role="menuitem"
-            className={item}
-            onClick={() => {
-              setOpen(false);
-              switchRole();
-            }}
-          >
-            {t("role.switch")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={item}
-            onClick={() => {
-              setOpen(false);
-              editSetup();
-            }}
-          >
-            {t("role.edit")}
-          </button>
+        <div role="menu" className="bg-popover absolute right-0 z-50 mt-1.5 w-44 rounded-lg border p-1 shadow-lg">
+          {(
+            [
+              ["role.edit", editSetup],
+              ["role.switch", switchRole],
+              ["role.signOut", signOut],
+            ] as const
+          ).map(([label, action]) => (
+            <button
+              key={label}
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen(false);
+                action();
+              }}
+            >
+              {t(label)}
+            </button>
+          ))}
         </div>
       )}
     </div>

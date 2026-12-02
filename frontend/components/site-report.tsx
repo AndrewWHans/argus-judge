@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type FC, type ReactNode } from "react";
-import { CheckIcon, ChevronDownIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, MapPinIcon, RotateCcwIcon } from "lucide-react";
 
 import type { SiteGroup, SiteReport as SiteReportData } from "@/hooks/use-analysis";
+import { FrequencyStrip } from "@/components/frequency-strip";
 import { LocationLine } from "@/components/location-line";
 import { ReviewCard } from "@/components/review-card";
-import { frequencyText, LEVEL_DOT } from "@/components/scan-hero";
+import { frequencyText, LEVEL_DOT, likelyKey } from "@/lib/level-style";
 import { translateKind, translateTitle, useT, type MessageKey } from "@/lib/i18n";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import type { CardField } from "@/lib/review";
@@ -121,6 +122,12 @@ const RowView: FC<{ row: RiskRow; open: boolean; onToggle?: () => void }> = ({ r
           <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed" lang="en">
             {row.line}
           </span>
+          {row.distance && (
+            <span className="text-muted-foreground mt-1 flex items-center gap-1 text-xs" lang="en">
+              <MapPinIcon aria-hidden className="size-3" />
+              {row.distance}
+            </span>
+          )}
           {row.first_step && (
             <span className="mt-1.5 block text-sm">
               <span className="text-muted-foreground">{t("risk.first")}</span>
@@ -276,6 +283,8 @@ const RiskReport: FC<{
           )}
         </div>
       </div>
+
+      <p className="text-muted-foreground -mt-2 text-xs">{t("overview.direction")}</p>
 
       {language !== "en" && (risk.rows.urgent.length > 0 || risk.rows.soon.length > 0) && (
         <p className="text-muted-foreground -mb-2 text-xs italic">{t("report.detailsInEnglish")}</p>
@@ -444,6 +453,22 @@ const BrowseByType: FC<{ report: SiteReportData; risk: RiskSummary | null }> = (
   );
 };
 
+/** The scan's frequency strip, kept small at the top of the report: dots only, labels on hover. */
+const CompactStrip: FC<{ risk: RiskSummary }> = ({ risk }) => {
+  const { t } = useT();
+  return (
+    <FrequencyStrip
+      compact
+      signals={risk.signals.map((signal) => ({
+        id: signal.id,
+        frequency_hz: signal.frequency_hz,
+        level: signal.level,
+        label: `${t(likelyKey(signal))} · ${frequencyText(signal)}${signal.distance ? ` · ${signal.distance}` : ""}`,
+      }))}
+    />
+  );
+};
+
 /** The site report: the scan ordered by risk, with a way to browse every signal by type. */
 export const SiteReport: FC<{
   report: SiteReportData;
@@ -464,6 +489,7 @@ export const SiteReport: FC<{
       className="fade-in slide-in-from-bottom-1 animate-in fill-mode-both flex flex-col gap-5 duration-200 motion-reduce:animate-none"
     >
       {location && <LocationLine location={location} gpsInterference={hasGpsInterference(report.signals)} />}
+      {risk && <CompactStrip risk={risk} />}
       {risk ? (
         <RiskReport report={report} risk={risk} reviewable={reviewable} onReplay={onReplay} />
       ) : (

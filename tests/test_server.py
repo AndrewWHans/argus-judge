@@ -426,12 +426,13 @@ def test_each_andrew_scene_plays_on_the_scan_page(client):
 SHIP = {"id": "commercial_ship", "fields": {"region": "US waters", "company_cso_phone": "+1 555 0100"}}
 
 
-def test_profiles_lists_both_roles_with_their_setup_fields(client):
+def test_profiles_lists_the_roles_ship_first(client):
     found = client.get("/profiles").json()["profiles"]
-    assert [entry["id"] for entry in found] == ["military_site_survey", "commercial_ship"]
-    assert found[1]["label"] == "Commercial ship"
-    assert [field["id"] for field in found[0]["setup_fields"]][:2] == ["site_type", "region"]
+    assert [entry["id"] for entry in found] == ["commercial_ship", "military_site_survey", "rf_expert"]
+    assert [entry["label"] for entry in found] == ["Commercial ship", "Military site survey", "RF expert"]
+    assert [field["id"] for field in found[1]["setup_fields"]][:2] == ["site_type", "region"]
     assert "contacts_in_order" not in found[0]
+    assert [entry["lands_on"] for entry in found] == ["overview", "overview", "rf"]
 
 
 def test_review_card_for_the_drone_scene(scene_client):
@@ -715,13 +716,13 @@ def test_model_health_returns_the_class_table_and_radios(client):
     res = client.get("/model-health")
     assert res.status_code == 200
     data = res.json()
-    assert data["reliability"]["classes"]["wifi"]["tier"] == "well_tested"
-    assert {radio["id"] for radio in data["radios"]["radios"]} == {"hackrf_one", "rtl_sdr", "usrp_b205mini"}
-    assert data["reliability"]["headline"]["window_accuracy"] == 0.9144
-    assert data["reliability"]["classes"]["lora"]["most_confused_with"]["class"] == "other_ism"
-    assert data["reliability"]["datasets"]["rtl_433"]["open_licence"] is False
-    assert data["known_issues"]["source"].startswith("Gabriel's wave 5 data audit")
-    assert len(data["known_issues"]["issues"]) == 6
+    found = data["reliability"]
+    assert found["model"]["path"] == "models/signal-classifier/"
+    assert found["classes"]["bluetooth"]["tier"] == "well_tested"
+    assert {radio["id"] for radio in data["radios"]["radios"]} == {"hackrf_one"}
+    assert found["headline"]["lab_stress_accuracy"] == 0.851
+    assert found["previous_model"]["window_accuracy"] == 0.9144
+    assert data["known_issues"]["source"].startswith("Gabriel's PR #17 notes")
 
 
 def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):
@@ -740,15 +741,14 @@ def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):
             "center_frequency_hz": 2437000000,
             "bandwidth_hz": 20000000,
             "modulation": "unknown",
-            "signal_class": "wifi",
-            "sample_rate_hz": 2.4e6,
+            "signal_class": "bluetooth",
+            "sample_rate_hz": 20e6,
         },
         {"id": 1, "center_frequency_hz": 2441000000, "bandwidth_hz": 1000000, "modulation": "unknown"},
     ]
     summary = client.post("/classify", json=body(data=json.dumps(data))).json()["summary"]
     signals = {item["id"]: item for item in summary["site_report"]["signals"]}
     assert signals["0"]["classifier"]["tier"] == "well_tested"
-    assert signals["0"]["classifier"]["compatibility"]["status"] == "not_supported"
     assert "classifier" not in signals["1"]
     assert "Signal classifier" in client.get("/context").json()["context"]
 

@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import analysis, checkpoint, live_session, reliability, review, risk, trace
+from pipeline import analysis, checkpoint, live_risk, live_session, reliability, review, risk, trace
 from pipeline.context import build_context, build_summary, is_jamming_flagged
 from pipeline.live_context import build_live_context, build_live_summary
 from pipeline.live_session import LiveSession
@@ -147,7 +147,16 @@ SCENES = {
 }
 
 
-class LiveStartRequest(BaseModel):
+class LiveRole(BaseModel):
+    """Who is listening, for the live risk report: the role, its site answers and the
+    site's authorised-devices list (known emitters added in the app)."""
+
+    profile: str | None = None
+    setup: dict[str, str] = {}
+    emitters: list[Upload] = []
+
+
+class LiveStartRequest(LiveRole):
     source: str = "radio"
 
 
@@ -156,10 +165,36 @@ class ReclassifyRequest(BaseModel):
     remaining: bool = False
 
 
+# Who is listening (POST /live/start, /live/role), and how long each live device has stayed.
+_live_role = {"profile": None, "setup": {}, "emitters": []}
+_device_clock = live_risk.DeviceClock()
+
+
+def _polish_enabled():
+    """The chat model rewording review cards is off unless ARGUS_POLISH is set (1, true, yes or on)."""
+    return os.environ.get("ARGUS_POLISH", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _live_update(snapshot):
-    """Each live result becomes the current one, so the chat answers from what the radio hears now."""
-    global _active, _source
-    _active = {"summary": build_live_summary(snapshot), "context": build_live_context(snapshot)}
+    """Each live result becomes the current one, so the chat answers from what the radio hears now.
+
+    It also carries the risk report for the signed-in role (pipeline/live_risk.py), so the
+    Overview, its review cards and the chat all read the same live result.
+    """
+    global _active, _source, _signals
+    summary = build_live_summary(snapshot)
+    profile, setup = _live_role["profile"], _live_role["setup"]
+    try:
+        report, facts = live_risk.build(snapshot, _device_clock, profile, setup, _live_role["emitters"])
+    except (OSError, ValueError, KeyError):
+        report, facts = None, {}
+    context_text = build_live_context(snapshot)
+    if report is not None:
+        summary["site_report"] = report
+        context_text += "\n\n" + risk.context_lines(report["risk"])
+    summary.update(profile=profile, setup=setup, provenance=_provenance(profile, setup))
+    _active = {"summary": summary, "context": context_text}
+    _signals = facts
     _source = None
 
 
@@ -203,8 +238,14 @@ def context():
 
 @app.get("/live")
 def live():
-    """What the radio has heard so far: each stop, the labels over recent passes, and the alerts."""
-    return _live.snapshot()
+    """What the radio has heard so far: each stop, the labels over recent passes, and the alerts.
+
+    `report` is the live risk report for the signed-in role (the Overview's), when there is one.
+    """
+    snapshot = _live.snapshot()
+    summary = (_active or {}).get("summary") or {}
+    report = summary.get("site_report") if summary.get("kind") == "live" else None
+    return {**snapshot, "report": report}
 
 
 @app.get("/live/history")
@@ -233,9 +274,33 @@ def live_device(source: str = "radio"):
     return device
 
 
+def _set_live_role(request):
+    """Remember who is listening; None if fine, else the error response."""
+    if error := _profile_error(request.profile):
+        return error
+    try:
+        emitters = parse_emitters(_parts(request.emitters))
+    except InputError as exc:
+        return _error(400, str(exc), exc.field)
+    _live_role.update(profile=request.profile, setup=_site_setup(request.setup), emitters=emitters)
+    return None
+
+
+@app.post("/live/role")
+def live_role(request: LiveRole):
+    """Who is listening, and the site's authorised devices: the live report is rebuilt with them."""
+    if error := _set_live_role(request):
+        return error
+    _live_update(_live.snapshot())
+    return live()
+
+
 @app.post("/live/start")
 def live_start(request: LiveStartRequest):
     """Start listening: "radio" is the HackRF, "replay" plays saved recordings instead. Receive only."""
+    if error := _set_live_role(request):
+        return error
+    _device_clock.reset()
     try:
         return _live.start(request.source)
     except RuntimeError as exc:
@@ -282,7 +347,7 @@ def profiles():
         "profiles": [
             {
                 "id": key,
-                **{field: entry[field] for field in ("label", "who", "setup_fields", "setup_sections") if field in entry},
+                **{field: entry[field] for field in ("label", "who", "lands_on", "setup_fields", "setup_sections") if field in entry},
             }
             for key, entry in found["profiles"].items()
         ]
@@ -707,6 +772,7 @@ def review_card(request: ReviewRequest):
     if card is None:
         return _error(404, f"Signal {request.signal_id!r} is expected here, so it has no review card.")
     # The chat model and Laya share the GPU: no polish while Laya runs.
-    if request.polish and not _lock.locked():
+    if request.polish and _polish_enabled() and not _lock.locked():
         card = review.polish(card, facts, profile)
-    return {"card": card}
+    # Off by default (ARGUS_POLISH): the page then never asks for a rewording.
+    return {"card": card, "polish_available": _polish_enabled()}

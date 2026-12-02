@@ -1,0 +1,48 @@
+{
+  "source": "Gabriel's wave 5 data audit, 2026-11-16",
+  "statuses": ["open", "in_progress", "fixed"],
+  "issues": [
+    {
+      "id": "band_shortcut",
+      "title": "The band gives the answer away",
+      "detail": "Most bands hold only one signal type in our data, so knowing the band alone guesses the right class 72.8% of the time. Part of the test score comes from that, not from reading the signal.",
+      "fix": "Add recordings of different signal types in the same band, and report a score that does not use the band.",
+      "status": "open"
+    },
+    {
+      "id": "lora_vs_other_ism",
+      "title": "LoRa and other sensors look alike",
+      "detail": "After resampling to 20 MS/s, LoRa and other sensor signals (other_ism) look too alike, so the classifier often mixes them up.",
+      "fix": "Classify these signals at their native sample rate instead of resampling.",
+      "status": "open"
+    },
+    {
+      "id": "thin_test_set",
+      "title": "Too few test recordings",
+      "detail": "Several signals are tested on very few recordings: background 1, drone link 2, GPS jammer 2, LoRa 3, pulsed radar 0. Their scores are a rough guide, not a promise.",
+      "fix": "Collect more real recordings for these signals before trusting their scores.",
+      "status": "open"
+    },
+    {
+      "id": "dataset_fingerprints",
+      "title": "Each dataset leaves a fingerprint",
+      "detail": "Within one signal type, the model can tell which dataset a recording came from 94-100% of the time. It may be learning the recording setup rather than the signal.",
+      "fix": "Mix datasets within each signal type and check scores on a dataset the model never saw.",
+      "status": "open"
+    },
+    {
+      "id": "cnn_wifi_bluetooth_low_snr",
+      "title": "Wi-Fi and Bluetooth mixed up on weak signals",
+      "detail": "The CNN model confuses Wi-Fi and Bluetooth more often when the signal is weak (10-15 dB SNR).",
+      "fix": "Add weak-signal training examples, or route these bands to a model that does better there.",
+      "status": "open"
+    },
+    {
+      "id": "data_quality",
+      "title": "Data quality problems",
+      "detail": "31% of GATEMAN windows are clipped (the signal was too strong for the recorder). rtl_433, GATEMAN and LoRaIQ recordings have a DC offset (a spike at the centre frequency). 223 windows are constant (no signal at all).",
+      "fix": "Drop clipped and constant windows and remove the DC offset before training.",
+      "status": "open"
+    }
+  ]
+}

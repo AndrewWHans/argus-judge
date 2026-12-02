@@ -4,9 +4,11 @@ import { useEffect, useId, useState, type FC, type FormEvent } from "react";
 import { AnchorIcon, LoaderIcon, PhoneIcon, ShieldIcon } from "lucide-react";
 
 import { LanguageMenu } from "@/components/language-menu";
+import { Logo } from "@/components/nav-bar";
 import { Button } from "@/components/ui/button";
 import { useAnalysis } from "@/hooks/use-analysis";
 import { siteAnswers, useProfile } from "@/hooks/use-profile";
+import { useView } from "@/hooks/use-view";
 import { useT, type MessageKey } from "@/lib/i18n";
 import {
   filledFields,
@@ -134,11 +136,16 @@ const Setup: FC<{ profile: Profile; onChange: () => void }> = ({ profile, onChan
       (summary?.profile && summary.profile !== profile.id) ||
       (summary?.setup !== undefined && JSON.stringify(summary.setup) !== site);
     if (changed) void useAnalysis.getState().clear();
+    if (!editing) useView.getState().setView(profile.lands_on ?? "overview");
     choose(profile.id, answers);
   };
 
   // Skip keeps whatever was saved before; while editing it just closes the form.
-  const skip = () => (editing ? stopEditing() : choose(profile.id, saved ?? {}));
+  const skip = () => {
+    if (editing) return stopEditing();
+    useView.getState().setView(profile.lands_on ?? "overview");
+    choose(profile.id, saved ?? {});
+  };
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
@@ -220,7 +227,9 @@ export const SignIn: FC = () => {
 
   return (
     <div className="relative h-full overflow-y-auto">
-      <div className="absolute top-[13px] right-5 z-10">
+      {/* The sign-in page shows the logo only; the pages and the role chip come after. */}
+      <div className="absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-between px-4 sm:px-6">
+        <Logo />
         <LanguageMenu />
       </div>
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center gap-8 px-4 py-16">

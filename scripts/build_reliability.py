@@ -1,4 +1,8 @@
-"""Build data/context/model_reliability.json and data/context/radios.json from the classifier runs.
+"""Build data/context/model_reliability_w5.json and radios_w5.json from the wave-5 classifier runs.
+
+The wave-5 models (mod-classifier/) are the previous model: the demo now uses the room-trained
+classifier in models/signal-classifier/ (scripts/build_classifier_reliability.py). These files
+stay so the Data page can name the previous model and its score.
 
     python scripts/build_reliability.py
 
@@ -351,8 +355,8 @@ def main(argv=None):
     radios = build_radios(reliability)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "model_reliability.json").write_text(json.dumps(reliability, indent=2) + "\n", encoding="utf-8")
-    (args.out / "radios.json").write_text(json.dumps(radios, indent=2) + "\n", encoding="utf-8")
+    (args.out / "model_reliability_w5.json").write_text(json.dumps(reliability, indent=2) + "\n", encoding="utf-8")
+    (args.out / "radios_w5.json").write_text(json.dumps(radios, indent=2) + "\n", encoding="utf-8")
     for name, entry in reliability["classes"].items():
         print(f"{name:13} {entry['tier']:12} {entry['test_recordings']:3} test recordings  {entry['note']}")
 

@@ -1,4 +1,5 @@
 // What the live radio reports (GET /api/pipeline/live), and plain words for it.
+import type { SiteReport } from "@/hooks/use-analysis";
 
 export type Signal = {
   frequency_hz: number;
@@ -10,6 +11,10 @@ export type Signal = {
   rule_class: string;
   triage: string;
   site_title: string;
+  /** Signal strength, dB with the receive gain removed (pipeline/signal_level.py). */
+  level_db?: number | null;
+  /** Rough distance from signal strength ("~8 m"), when calibrated; never a direction. */
+  distance?: string;
 };
 
 export type Seen = {
@@ -86,6 +91,8 @@ export type Snapshot = {
   current: string | null;
   device: Device | null;
   alerts: Alert[];
+  /** The live risk report for the signed-in role (pipeline/live_risk.py), once something was heard. */
+  report?: SiteReport | null;
 };
 
 export const EMPTY_SNAPSHOT: Snapshot = {

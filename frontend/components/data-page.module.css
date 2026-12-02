@@ -20,8 +20,8 @@
   --font-body: var(--font-plex-sans), "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-num: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, Consolas, monospace;
 
-  height: 100%;
-  overflow-y: auto;
+  /* Under the navigation bar (h-14), filling the rest of the screen. */
+  min-height: calc(100dvh - 56px);
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
@@ -32,8 +32,7 @@
 .inner {
   max-width: 900px;
   margin: 0 auto;
-  /* Room at the top for the language button, which sits over the main area. */
-  padding: 56px 16px 96px;
+  padding: 24px 16px 96px;
   display: flex;
   flex-direction: column;
   gap: 16px;

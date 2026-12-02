@@ -1,13 +1,13 @@
 "use client";
 
-import { ArrowLeftIcon } from "lucide-react";
 import { Barlow_Semi_Condensed, IBM_Plex_Sans } from "next/font/google";
 import { useEffect, useState, type FC, type ReactNode } from "react";
 
 import { BackendView } from "@/components/backend-view";
 import { verdictText } from "@/components/site-report";
-import { useAnalysis, type SiteReport } from "@/hooks/use-analysis";
-import { useView } from "@/hooks/use-view";
+import { type SiteReport } from "@/hooks/use-analysis";
+import { useCurrentReport } from "@/hooks/use-current-report";
+import { siteAnswers, useProfile } from "@/hooks/use-profile";
 import {
   COUNT_ORDER,
   formatFrequency,
@@ -55,7 +55,9 @@ function useBandsToWatch(): BandsState {
   const [state, setState] = useState<BandsState>({ status: "loading" });
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/pipeline/bands", { signal: controller.signal })
+    const { profile, ...answers } = { profile: useProfile.getState().active, ...siteAnswers() };
+    const query = new URLSearchParams({ ...(profile ? { profile } : {}), ...answers });
+    fetch(`/api/pipeline/bands?${query}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then((payload: { bands?: WatchBand[] }) =>
         setState(Array.isArray(payload.bands) ? { status: "ready", bands: payload.bands } : { status: "failed" }),
@@ -198,21 +200,23 @@ const AirView: FC<{ report: SiteReport }> = ({ report }) => {
   );
 };
 
-/** The Data page: Air View on top, Backend View (closed until opened) below. */
+/**
+ * Reliability and data: Air View (what is in the air here, live or from the last scan), then
+ * the reliability assessment and the data sources check for the classifier the demo uses.
+ */
 export const DataPage: FC = () => {
   const { t } = useT();
-  const report = useAnalysis((state) => state.summary?.site_report ?? null);
-  const setView = useView((state) => state.setView);
+  const current = useCurrentReport();
+  const report = current?.report ?? null;
 
   return (
     <div className={cx(styles.page, barlow.variable, plexSans.variable)}>
       <div className={styles.inner}>
-        <div className={styles.topBar}>
-          <button type="button" className={styles.back} onClick={() => setView("scan")}>
-            <ArrowLeftIcon aria-hidden size={16} />
-            {t("data.back")}
-          </button>
+        <div>
           <h1 className={styles.pageTitle}>{t("data.title")}</h1>
+          <p className={styles.sectionExplain} style={{ margin: "6px 0 0" }}>
+            {t("nav.subtitle.data")}
+          </p>
         </div>
 
         <h2 className={styles.sectionTitle}>{t("data.airView")}</h2>
@@ -226,6 +230,7 @@ export const DataPage: FC = () => {
         )}
 
         <h2 className={styles.sectionTitle}>{t("data.backend")}</h2>
+        <p className={styles.sectionExplain}>{t("backend.explain")}</p>
         <BackendView />
       </div>
     </div>

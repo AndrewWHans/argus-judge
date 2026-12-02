@@ -38,14 +38,19 @@ WIDE_HZ = 1e6
 US_FLAGS = {"us", "usa", "united states", "united states of america", "america"}
 UNCLASSIFIED = {"", "unknown", "none", "?"}
 DRONE_TITLES = {"Possible drone", "Drone with no ID", "Drone that identified itself"}
+# Devices an authorised-devices list covers: the classifier's labels for them.
+DEVICE_LABELS = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth"}
+# A network name or maker that says the device is a Starlink terminal or router.
+STARLINK = re.compile(r"starlink|spacex|space exploration tech", re.IGNORECASE)
 
 # Missing facts: a "({x})" aside is dropped; elsewhere the placeholder becomes these words.
-FALLBACK = {"band_name": "this band", "frequency": "an unmeasured frequency", "confidence": "not"}
+FALLBACK = {"band_name": "this band", "frequency": "an unmeasured frequency", "confidence": "not", "device": "wireless"}
 
 CHARACTERISTIC_LABELS = {
     "frequency": "Frequency",
     "bandwidth": "Width",
     "strength_vs_noise": "Strength vs noise",
+    "distance": "Rough distance",
     "pattern": "Pattern",
     "first_seen": "First seen",
     "duration": "Duration",
@@ -99,6 +104,8 @@ def signal_facts(observation, result, bands, site):
         # A band the site relies on: one it normally hears.
         "relied_on": any(band in site.get("expected_bands", []) for band in matches),
         "jamming": False,
+        # The site or ship has a list of authorised devices (known emitters added in the app).
+        "authorized_list": bool(site.get("known_emitters")),
     }
     for key in (
         "center_frequency_hz",
@@ -115,6 +122,16 @@ def signal_facts(observation, result, bands, site):
         "class_source",
         "agree",
         "judge",
+        # Live radio (pipeline/live_risk.py): signal strength, rough distance, Wi-Fi frames, how long it stayed.
+        "level_db",
+        "distance",
+        "rule_class",
+        "wifi_frames",
+        "seen_for_s",
+        # From a recording that decoded them: what the device says about itself.
+        "network_name",
+        "ssid",
+        "maker",
     ):
         if observation.get(key) is not None:
             facts[key] = observation[key]
@@ -168,15 +185,41 @@ def _classified(facts):
     return label
 
 
+def device_kind(facts):
+    """"wifi" or "bluetooth" when a model (not a band-based sample) named the signal so, else None."""
+    for label in (_classified(facts), str(facts.get("rule_class") or "").lower()):
+        if label in DEVICE_LABELS:
+            return label
+    return None
+
+
+def is_unauthorized(facts):
+    """A Wi-Fi or Bluetooth device the site's authorised list does not cover.
+
+    Only when a list was added: with no list there is nothing to compare against. Wi-Fi
+    counts only when Wi-Fi frames were confirmed (pipeline.signal_level.wifi_frames),
+    because a wide, flat Wi-Fi guess can be the noise floor.
+    """
+    kind = device_kind(facts)
+    if not kind or not facts.get("authorized_list") or facts.get("title") == "Known at this site":
+        return False
+    return kind != "wifi" or (facts.get("wifi_frames") or 0) > 0
+
+
+def looks_like_starlink(facts):
+    return any(STARLINK.search(str(facts.get(key) or "")) for key in ("network_name", "ssid", "maker"))
+
+
 def review_id(facts):
     """The playbook review for a flagged signal, or None for a signal that is expected here.
 
-    First match wins, most urgent first, so a drone in a safety band reads as a drone.
+    First match wins, most urgent first, so a drone in a safety band reads as a drone. A
+    Wi-Fi or Bluetooth device is normal by band, but not if the site's list leaves it out.
     """
     if facts.get("jamming"):
         return "possible_jamming"
     if final_verdict(facts) == EXPECTED:
-        return None
+        return "unauthorized_device" if is_unauthorized(facts) else None
     label = _classified(facts)
     matches = set(facts.get("matches") or [])
     if "gnss_l1" in matches or label == "gnss_jammer":
@@ -219,11 +262,19 @@ def placeholders(facts):
     frequency = facts.get("range") or centre
     if facts.get("range") and facts.get("range") in (facts.get("band_name") or ""):
         frequency = centre  # "902-928 MHz ISM band (915 MHz)", not the range twice
+    kind = device_kind(facts)
     return {
         "frequency": frequency,
         "band_name": facts.get("band_name"),
         "confidence": _percent(facts.get("class_confidence")),
+        "device": DEVICE_LABELS.get(kind) if kind else None,
     }
+
+
+def distance_text(facts):
+    """Gabriel's rough distance from signal strength ("~8 m") as "About 8 m", or None."""
+    distance = str(facts.get("distance") or "").strip().lstrip("~").strip()
+    return f"About {distance}" if distance else None
 
 
 def fill(template, values):
@@ -276,6 +327,7 @@ def characteristics(facts, wanted):
         "frequency": facts.get("range") or placeholders(facts)["frequency"],
         "bandwidth": _mhz(facts["bandwidth_hz"]) if facts.get("bandwidth_hz") else None,
         "strength_vs_noise": strength,
+        "distance": distance_text(facts),
         "pattern": _pattern(facts),
         "first_seen": facts.get("first_seen"),
         "duration": duration,
@@ -376,15 +428,27 @@ def report_text(card, facts, profile, fields, location):
 URGENCY_ORDER = ("log", "soon", "urgent")
 
 
-def urgency(entry, fields=None):
-    """A review's urgency, raised where the playbook says so for the user's region (never lowered)."""
+def urgency(entry, fields=None, facts=None):
+    """A review's urgency, raised (never lowered) where the playbook says so: for the user's
+    region, or for a signal that has stayed longer than `raise_after_s`."""
     level = entry["urgency"]
-    raise_to = entry.get("raise_in_regions")
-    region = (fields or {}).get("region")
-    if raise_to and region in raise_to.get("regions", []):
-        if URGENCY_ORDER.index(raise_to["urgency"]) > URGENCY_ORDER.index(level):
-            level = raise_to["urgency"]
+
+    def raised(to):
+        return to if URGENCY_ORDER.index(to) > URGENCY_ORDER.index(level) else level
+
+    by_region = entry.get("raise_in_regions")
+    if by_region and (fields or {}).get("region") in by_region.get("regions", []):
+        level = raised(by_region["urgency"])
+    by_time = entry.get("raise_after_s")
+    stayed = (facts or {}).get("seen_for_s")
+    if by_time and isinstance(stayed, (int, float)) and stayed > by_time["seconds"]:
+        level = raised(by_time["urgency"])
     return level
+
+
+def text_profile(profile_id, profiles):
+    """Whose playbook wording a role uses: its own, or another role's (`cards_like`)."""
+    return profiles["profiles"][profile_id].get("cards_like", profile_id)
 
 
 def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, location=None):
@@ -397,18 +461,22 @@ def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, loc
     if profile_id not in profiles["profiles"]:
         raise KeyError(f"Unknown profile {profile_id!r}.")
     entry = playbook["by_id"][which]
-    level = urgency(entry, fields)
+    level = urgency(entry, fields, facts)
     profile = profiles["profiles"][profile_id]
+    wording = text_profile(profile_id, profiles)
     values = placeholders(facts)
+    detected = fill(entry["detected"][wording], values)
+    if which == "unauthorized_device" and looks_like_starlink(facts):
+        detected += " It looks like a Starlink router."
     card = {
         "review_id": which,
         "signal_id": facts["id"],
         "profile": profile_id,
         "card_order": list(playbook["card_order"]),
-        "title": entry["title"],
+        "title": entry.get("title_by_profile", {}).get(wording, entry["title"]),
         "urgency": {"level": level, "label": playbook["urgency_labels"][level]},
-        "detected": fill(entry["detected"][profile_id], values),
-        "do_now": list(entry["do_now"][profile_id]),
+        "detected": detected,
+        "do_now": list(entry["do_now"][wording]),
         "characteristics": characteristics(facts, entry.get("characteristics", [])),
         "contacts": contacts(profile_id, fields, profiles),
         "report_info": list(entry.get("report_info", [])),

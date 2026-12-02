@@ -78,6 +78,7 @@ def test_every_playbook_review_is_reachable():
             (MYSTERY, MILITARY),
         ]
     }
+    reached.add(review.review_id({**facts_for(BT_DEVICE), "authorized_list": True}))
     assert reached == {entry["id"] for entry in PLAYBOOK["reviews"]}
 
 
@@ -401,3 +402,80 @@ def test_a_trace_of_an_expected_signal_has_no_card_and_marks_missing_values():
     assert found["stages"]["decide"]["review_id"] is None
     assert found["stages"]["detect"]["snr_db"] is None
     assert found["stages"]["classify"] == {"label": None, "confidence": None, "source": None, "top": [], "threshold": 0.5}
+
+
+# --- Devices not on the authorised list -----------------------------------------------------
+
+GATE = {"name": "Bridge laptop", "low_hz": 2400e6, "high_hz": 2401e6, "source": "authorised.json"}
+BT_DEVICE = {"id": "bt", "center_frequency_hz": 2426e6, "bandwidth_hz": 1e6, "modulation": "GFSK",
+             "hopping": True, "signal_class": "bluetooth", "class_confidence": 0.93}
+WIFI_DEVICE = {"id": "wf", "center_frequency_hz": 2437e6, "bandwidth_hz": 20e6, "modulation": "OFDM",
+               "hopping": False, "signal_class": "wifi", "class_confidence": 0.9}
+
+
+def device_facts(observation, profile=SHIP, emitters=(GATE,)):
+    bands, site = lookup.for_profile(profile, emitters=list(emitters))
+    return review.signal_facts(observation, lookup.check(observation, bands, site), bands, site)
+
+
+def test_a_bluetooth_device_not_on_the_list_is_flagged_check_soon():
+    facts = device_facts(BT_DEVICE)
+    assert facts["group"] == "expected"  # normal by band
+    built = card(facts, SHIP)
+    assert built["review_id"] == "unauthorized_device"
+    assert built["title"] == "Not on the ship's list"
+    assert built["urgency"]["level"] == "soon"
+    assert built["do_now"] == ["Find the device.", "Check it is authorised.", "Report it to the officer of the watch."]
+    assert "Bluetooth device at 2.426 GHz" in built["detected"]
+    military = card(device_facts(BT_DEVICE, MILITARY), MILITARY)
+    assert military["title"] == "Not on the site's list"
+    assert military["do_now"][-1] == "Report it to your team leader."
+
+
+def test_a_device_that_stays_over_ten_minutes_is_act_now():
+    assert card(device_facts({**BT_DEVICE, "seen_for_s": 600}), SHIP)["urgency"]["level"] == "soon"
+    assert card(device_facts({**BT_DEVICE, "seen_for_s": 601}), SHIP)["urgency"]["level"] == "urgent"
+
+
+def test_wifi_is_flagged_only_with_confirmed_frames():
+    assert review.review_id(device_facts(WIFI_DEVICE)) is None
+    assert review.review_id(device_facts({**WIFI_DEVICE, "wifi_frames": 0})) is None
+    assert review.review_id(device_facts({**WIFI_DEVICE, "wifi_frames": 12})) == "unauthorized_device"
+
+
+def test_nothing_is_flagged_without_a_list_or_for_a_listed_device():
+    assert review.review_id(device_facts(BT_DEVICE, emitters=())) is None
+    listed = {**GATE, "low_hz": 2425e6, "high_hz": 2427e6}
+    assert review.review_id(device_facts(BT_DEVICE, emitters=(listed,))) is None
+
+
+def test_a_band_sample_class_is_not_a_device():
+    sample = {**BT_DEVICE, "class_source": "placeholder"}
+    assert review.review_id(device_facts(sample)) is None
+
+
+@pytest.mark.parametrize(
+    "named",
+    [{"network_name": "STARLINK"}, {"ssid": "Starlink-5G"}, {"maker": "Space Exploration Technologies"}],
+)
+def test_a_starlink_router_is_named(named):
+    built = card(device_facts({**WIFI_DEVICE, "wifi_frames": 3, **named}), SHIP)
+    assert built["detected"].endswith("It looks like a Starlink router.")
+    plain = card(device_facts({**WIFI_DEVICE, "wifi_frames": 3, "network_name": "BridgeNet"}), SHIP)
+    assert "Starlink" not in plain["detected"]
+
+
+# --- Distance and the RF expert role -------------------------------------------------------
+
+
+def test_rough_distance_is_a_characteristic():
+    built = card(device_facts({**BT_DEVICE, "distance": "~8 m", "level_db": -61.0}), SHIP)
+    assert {"id": "distance", "label": "Rough distance", "value": "About 8 m"} in built["characteristics"]
+    assert review.distance_text({"distance": ""}) is None
+
+
+def test_the_rf_expert_uses_the_survey_wording_with_its_own_contacts():
+    expert = card(facts_for(GPS), "rf_expert", {"unit_spectrum_manager_phone": "+1 555 0100"})
+    survey = card(facts_for(GPS), MILITARY)
+    assert expert["do_now"] == survey["do_now"] and expert["detected"] == survey["detected"]
+    assert [contact["id"] for contact in expert["contacts"]] == ["unit_spectrum_manager"]

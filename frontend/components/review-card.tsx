@@ -28,7 +28,11 @@ const HEADINGS: Partial<Record<CardField, MessageKey>> = {
 
 type CardState = { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; card: Card };
 
-async function requestCard(signalId: string, polish: boolean, signal: AbortSignal): Promise<Card> {
+async function requestCard(
+  signalId: string,
+  polish: boolean,
+  signal: AbortSignal,
+): Promise<{ card: Card; polishAvailable: boolean }> {
   const profile = currentProfile();
   const res = await fetch("/api/pipeline/review", {
     method: "POST",
@@ -42,18 +46,22 @@ async function requestCard(signalId: string, polish: boolean, signal: AbortSigna
   });
   const payload = await res.json().catch(() => null);
   if (!res.ok || !payload?.card) throw new Error(payload?.error ?? `The Laya service answered ${res.status}.`);
-  return payload.card;
+  return { card: payload.card, polishAvailable: payload.polish_available === true };
 }
 
-/** The card as the playbook wrote it first, then the chat model's rewording if it arrives in time. */
+/**
+ * The card as the playbook wrote it, then, only where the service has it switched on
+ * (ARGUS_POLISH), the chat model's rewording if it arrives in time.
+ */
 function useReviewCard(signalId: string): CardState {
   const [state, setState] = useState<CardState>({ status: "loading" });
   useEffect(() => {
     const controller = new AbortController();
     requestCard(signalId, false, controller.signal)
-      .then((card) => {
+      .then(({ card, polishAvailable }) => {
         setState({ status: "ready", card });
-        return requestCard(signalId, true, controller.signal).then((polished) => {
+        if (!polishAvailable) return;
+        return requestCard(signalId, true, controller.signal).then(({ card: polished }) => {
           if (polished.polished) setState({ status: "ready", card: polished });
         });
       })

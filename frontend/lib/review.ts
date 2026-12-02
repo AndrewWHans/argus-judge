@@ -23,6 +23,8 @@ export type Profile = {
   who: string;
   setup_fields: SetupField[];
   setup_sections?: SetupSection[];
+  /** The page this role starts on: the Overview, or the RF expert monitor. */
+  lands_on?: "overview" | "rf";
 };
 
 /** Who a role's cards will call, in order (POST /contacts). */

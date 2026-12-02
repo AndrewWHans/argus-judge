@@ -23,6 +23,7 @@ PRIORITY = (
     "gnss_band_signal",
     "distress_beacon",
     "unexpected_drone_link",
+    "unauthorized_device",
     "ais_band_anomaly",
     "protected_band_activity",
     "restricted",
@@ -42,6 +43,7 @@ PLURAL_TITLES = {
     "low_confidence": "Signals Argus is not sure about",
     "unknown_signal": "Unknown signals",
     "possible_jamming": "Possible jamming",
+    "unauthorized_device": "Devices not on the list",
 }
 
 
@@ -117,13 +119,26 @@ def _where(entries):
     return join_words(parts)
 
 
+def _nearest(group):
+    """The closest rough distance in a group ("About 3 m"), from signal strength; None without one."""
+    found = [(entry["facts"].get("level_db"), review.distance_text(entry["facts"])) for entry in group]
+    found = [(level, text) for level, text in found if text]
+    if not found:
+        return None
+    # The strongest signal is the closest; without a level, keep the first.
+    return max(found, key=lambda item: item[0] if isinstance(item[0], (int, float)) else float("-inf"))[1]
+
+
 def _row(group, playbook):
     first = group[0]
     card = first["card"]
     where = _where(group)
-    name = card["title"] if len(group) == 1 else PLURAL_TITLES.get(first["review_id"], card["title"])
+    plural = PLURAL_TITLES.get(first["review_id"], card["title"])
+    if first["review_id"] == "unauthorized_device":
+        plural = card["title"]  # "Not on the ship's list" reads the same for one or many
+    name = card["title"] if len(group) == 1 else plural
     entry = playbook["by_id"][first["review_id"]]
-    profile = card["profile"]
+    profile = review.text_profile(card["profile"], lookup.load_profiles())
     values = review.placeholders(first["facts"])
     if len(group) > 1:
         values["frequency"] = where or None
@@ -140,6 +155,7 @@ def _row(group, playbook):
         "title": title,
         "line": review.fill(entry["detected"][profile], values),
         "first_step": card["do_now"][0] if card["do_now"] else "",
+        "distance": _nearest(group),
         "signals": [entry["id"] for entry in group],
         # The full card opened under "Next steps" is this signal's.
         "card_signal": first["id"],
@@ -156,6 +172,7 @@ def _item(entry):
         "frequency_hz": entry["frequency_hz"],
         "range": entry["range"],
         "line": card["detected"] if card else entry["facts"].get("reason", ""),
+        "distance": review.distance_text(entry["facts"]),
     }
 
 
@@ -247,6 +264,9 @@ def scan_log(entries, found_rows, counts, site_name):
                 key, values = "log.gps", {"freq": where}
             elif row["review_id"] == "distress_beacon":
                 key, values = "log.beacon", {"freq": where}
+            elif row["review_id"] == "unauthorized_device":
+                kinds = sorted({review.DEVICE_LABELS[review.device_kind(e["facts"])] for e in group})
+                key, values = "log.unauthorized", {"device": " / ".join(kinds), "freq": where}
             elif row["review_id"] == "unexpected_drone_link":
                 confidences = [e["facts"].get("class_confidence") for e in group if e["facts"].get("class_source") != "placeholder"]
                 confidences = [value for value in confidences if isinstance(value, (int, float))]
@@ -312,6 +332,7 @@ def summarize(facts_list, profile=None, fields=None, site_name="this site", play
                 "level": entry["level"],
                 "frequency_hz": entry["frequency_hz"],
                 "range": entry["range"],
+                "distance": review.distance_text(entry["facts"]),
             }
             for entry in entries
         ],
@@ -323,3 +344,17 @@ def summarize(facts_list, profile=None, fields=None, site_name="this site", play
         },
         "log": scan_log(entries, found_rows, counts, site_name),
     }
+
+
+def context_lines(summary):
+    """The risk summary in a few lines for the chat model: the same order the Overview shows."""
+    counts = {entry["level"]: entry["count"] for entry in summary["levels"]}
+    lines = [
+        "Risk summary, as the Overview shows it (from the playbook urgency): "
+        f"{counts[URGENT]} act now, {counts[SOON]} check soon, {counts[LOG]} to log, {counts[NORMAL]} normal here."
+    ]
+    for level, words in ((URGENT, "Act now"), (SOON, "Check soon")):
+        for row in summary["rows"][level]:
+            near = f" ({row['distance']}, rough, from signal strength; no direction)" if row.get("distance") else ""
+            lines.append(f"- {words}: {row['title']}{near}. First step: {row['first_step']}")
+    return "\n".join(lines)

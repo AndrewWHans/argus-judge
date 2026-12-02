@@ -2,7 +2,10 @@
 
 import { create } from "zustand";
 
+import { useAnalysis } from "@/hooks/use-analysis";
+import { currentProfile, siteAnswers } from "@/hooks/use-profile";
 import { EXAMPLE_ALERT_ID, exampleAlert } from "@/lib/example-alert";
+import { filesForScan } from "@/lib/laya-files";
 import { type Alert, type Device, EMPTY_SNAPSHOT, type Snapshot } from "@/lib/signals";
 
 export const LISTENING_POLL_MS = 750;
@@ -60,6 +63,18 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
   const payload = await res.json().catch(() => null);
   if (!res.ok) throw new Error(payload?.error || `The Argus service answered ${res.status}.`);
   return payload as T;
+}
+
+/**
+ * Who is listening, for the live risk report: the signed-in role, its site answers, and the
+ * site's authorised-devices list (known emitters added with "Add data"). Phones stay out.
+ */
+export function liveRole() {
+  return {
+    profile: currentProfile()?.id ?? null,
+    setup: siteAnswers(),
+    emitters: filesForScan(useAnalysis.getState().files).emitters,
+  };
 }
 
 export const useLive = create<LiveState>((set, get) => {
@@ -133,7 +148,7 @@ export const useLive = create<LiveState>((set, get) => {
     start: async () => {
       set({ starting: true, requestError: null, hold: {}, history: {}, seenAt: {}, acknowledged: [], historyLoaded: true });
       try {
-        absorb(await call<Snapshot>("live/start", "POST", { source: get().source }));
+        absorb(await call<Snapshot>("live/start", "POST", { source: get().source, ...liveRole() }));
       } catch (error) {
         set({ requestError: (error as Error).message });
       } finally {

@@ -1,57 +1,82 @@
 /**
- * Types and plain helpers for the Data page's Backend View (components/backend-view.tsx).
- * The data comes from GET /model-health: data/context/model_reliability.json and radios.json
- * (built by scripts/build_reliability.py) and data/context/known_issues.json.
+ * Types and plain helpers for the reliability assessment on the Reliability and data page
+ * (components/backend-view.tsx). The data comes from GET /model-health:
+ * data/context/model_reliability.json and radios.json (built by
+ * scripts/build_classifier_reliability.py from Gabriel's classifier files) and
+ * data/context/known_issues.json. Tested in backend-view.test.ts.
  */
 import type { RadioStatus, ReliabilityTier } from "../hooks/use-analysis";
 import type { Tone } from "./air-view";
 
-export type RealOrSimulated = "real" | "simulated" | "both";
-
-export type ReliabilityClass = {
-  name: string;
-  test_recordings: number;
-  recall: Record<string, number | null>;
-  best_recall: { model: string; recall: number } | null;
-  routed_model: string;
-  tier_recall: number | null;
-  most_confused_with: { class: string; name: string; share: number } | null;
-  datasets: string[];
-  real_or_simulated: RealOrSimulated;
-  recordings: { real: number; synthetic: number };
-  training_windows: number;
-  training_rate_hz: { min: number | null; max: number | null };
-  licences: Record<string, string>;
-  tier: ReliabilityTier;
-  note: string;
-  /** Set when a training dataset has no open licence. */
-  licence_warning?: { text: string; datasets: string[]; issues?: Record<string, string> };
+export type LabScore = {
+  clean_windows: number;
+  clean_accuracy: number;
+  stress_windows: number;
+  stress_accuracy: number;
 };
 
-export type Dataset = {
-  real_or_simulated: RealOrSimulated;
+/** One class at one place the model never trained on. */
+export type PlaceResult = {
+  place: string;
+  class: string;
+  label: string;
+  detections: number;
+  lab_only: number;
+  with_other_places: number;
+};
+
+export type ClassEntry = {
+  name: string;
+  tier: ReliabilityTier;
+  note: string;
+  lab: LabScore | null;
+  most_confused_with: { label: string; count: number; of: number } | null;
+  places: PlaceResult[];
+  training_rate_hz: { min: number; max: number };
+  datasets: string[];
+};
+
+export type Source = {
+  id: string;
+  name: string;
+  what: string;
+  real_or_simulated: "real" | "simulated" | "both";
+  recorded_by: string;
   licence: string;
   open_licence: boolean;
-  classes: string[];
-  issue?: string;
+  note?: string;
 };
 
 export type IssueStatus = "open" | "in_progress" | "fixed";
 export type KnownIssue = { id: string; title: string; detail: string; fix: string; status: IssueStatus };
-
 export type Radio = { id: string; name: string; sample_rate_hz: number };
 
 export type ModelHealth = {
   reliability: {
-    run: string;
-    headline: { model: string; window_accuracy: number | null; test_windows: number | null; created: string | null };
-    models: string[];
-    classes: Record<string, ReliabilityClass>;
-    datasets: Record<string, Dataset>;
+    model: { name: string; path: string; trained_on: string; threshold: number; classes: string[]; radio: Radio };
+    headline: {
+      lab_clean_accuracy: number;
+      lab_stress_accuracy: number;
+      room_detections: number;
+      places: string;
+      date: string;
+    };
+    tier_rule: string;
+    classes: Record<string, ClassEntry>;
+    unknown: string;
+    datasets: Source[];
+    previous_model: {
+      name: string;
+      model: string | null;
+      window_accuracy: number | null;
+      test_windows: number | null;
+      created: string | null;
+      note: string;
+    } | null;
   };
   radios: {
     radios: Radio[];
-    signal_bandwidth_hz: Record<string, { min: number; max: number; text: string }>;
+    rule: string;
     compatibility: Record<string, Record<string, { status: RadioStatus; reason: string }>>;
   };
   known_issues: { source: string; issues: KnownIssue[] } | null;
@@ -61,73 +86,51 @@ export const TIER_TONE: Record<ReliabilityTier, Tone> = { well_tested: "ok", lim
 export const RADIO_TONE: Record<RadioStatus, Tone> = { supported: "ok", partial: "warn", not_supported: "bad" };
 export const ISSUE_TONE: Record<IssueStatus, Tone> = { open: "warn", in_progress: "idle", fixed: "ok" };
 
-/** Short model names for people: "CNN", "LightGBM", "kNN". */
-export function modelShort(model: string): string {
-  if (model.startsWith("cnn")) return "CNN";
-  if (model.includes("lightgbm")) return "LightGBM";
-  if (model.includes("knn")) return "kNN";
-  return model;
+/** "98.4%", "100%"; a dash for a missing value. */
+export function percent(value: number | null | undefined): string {
+  if (typeof value !== "number") return "–";
+  const text = (value * 100).toFixed(1);
+  return `${text.endsWith(".0") ? text.slice(0, -2) : text}%`;
 }
 
-/** 0.9144 → "91.4%"; null → "–". */
-export function percent(share: number | null | undefined): string {
-  if (typeof share !== "number" || !Number.isFinite(share)) return "–";
-  return `${(share * 100).toFixed(1)}%`;
+/** "20 MS/s". */
+export const rate = (hz: number) => `${Number((hz / 1e6).toPrecision(4))} MS/s`;
+
+/** Every place result, worst first: where the model is least to be trusted comes first. */
+export function placeResults(classes: Record<string, ClassEntry>): PlaceResult[] {
+  return Object.values(classes)
+    .flatMap((entry) => entry.places)
+    .sort((a, b) => a.with_other_places - b.with_other_places || a.place.localeCompare(b.place));
 }
 
-const ms = (hz: number) => String(Number((hz / 1e6).toPrecision(4)));
+const csvCell = (value: string | number) => {
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
 
-/** The training sample rates as "20 MS/s" or "2–40 MS/s"; "–" when unknown. */
-export function msRange(rate: { min: number | null; max: number | null }): string {
-  if (rate.min === null || rate.max === null) return "–";
-  return rate.min === rate.max ? `${ms(rate.min)} MS/s` : `${ms(rate.min)}–${ms(rate.max)} MS/s`;
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? "" : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-/** The reliability table as CSV, one row per signal class, for the "Download table" button. */
+/** The per-class table as CSV, one row per class, for the "Download table" button. */
 export function reliabilityCsv(data: ModelHealth): string {
-  const radios = data.radios.radios;
   const header = [
     "class",
     "name",
-    "reliability",
-    "test_recordings",
-    "best_score",
-    "best_model",
-    "routed_model",
-    "routed_model_score",
+    "tier",
+    "lab_clean_accuracy",
+    "lab_clean_windows",
+    "lab_stress_accuracy",
+    "lab_stress_windows",
+    "new_places",
     "most_confused_with",
-    "most_confused_share",
-    "trained_rate_min_hz",
-    "trained_rate_max_hz",
-    ...radios.map((radio) => `works_on_${radio.id}`),
-    "real_or_simulated",
-    "training_windows",
-    "datasets",
-    "licence_warning",
   ];
   const rows = Object.entries(data.reliability.classes).map(([id, entry]) => [
     id,
     entry.name,
     entry.tier,
-    entry.test_recordings,
-    entry.best_recall?.recall ?? null,
-    entry.best_recall?.model ?? null,
-    entry.routed_model,
-    entry.tier_recall,
-    entry.most_confused_with?.class ?? null,
-    entry.most_confused_with?.share ?? null,
-    entry.training_rate_hz.min,
-    entry.training_rate_hz.max,
-    ...radios.map((radio) => data.radios.compatibility[id]?.[radio.id]?.status ?? null),
-    entry.real_or_simulated,
-    entry.training_windows,
-    entry.datasets.join("; "),
-    entry.licence_warning?.text ?? null,
+    entry.lab ? entry.lab.clean_accuracy : "",
+    entry.lab ? entry.lab.clean_windows : "",
+    entry.lab ? entry.lab.stress_accuracy : "",
+    entry.lab ? entry.lab.stress_windows : "",
+    entry.places.map((place) => `${place.place} ${percent(place.with_other_places)} (${place.detections})`).join("; "),
+    entry.most_confused_with ? `${entry.most_confused_with.label} (${entry.most_confused_with.count} of ${entry.most_confused_with.of})` : "",
   ]);
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
 }

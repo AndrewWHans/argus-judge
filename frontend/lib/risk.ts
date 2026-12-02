@@ -15,6 +15,8 @@ export type RiskItem = {
   range: string | null;
   /** A plain-English line: the playbook's "detected" sentence, or the site check's reason. */
   line: string;
+  /** Rough distance from signal strength, "About 8 m" (live radio only; never a direction). */
+  distance?: string | null;
 };
 
 export type RiskRow = {
@@ -23,6 +25,8 @@ export type RiskRow = {
   title: string;
   line: string;
   first_step: string;
+  /** The closest rough distance in the row, "About 3 m", when the radio measured one. */
+  distance?: string | null;
   signals: string[];
   /** The signal whose full review card opens under "Next steps". */
   card_signal: string;
@@ -36,7 +40,15 @@ export type RiskSummary = {
   rows: { urgent: RiskRow[]; soon: RiskRow[] };
   log_group: { count: number; signals: RiskItem[] };
   normal: { count: number; kinds: { kind: string; count: number }[]; signals: RiskItem[] };
-  signals: { id: string; kind: string; title: string; level: Level; frequency_hz: number | null; range: string | null }[];
+  signals: {
+    id: string;
+    kind: string;
+    title: string;
+    level: Level;
+    frequency_hz: number | null;
+    range: string | null;
+    distance?: string | null;
+  }[];
   tiles: { kind: string; count: number; level: Level; at_level: number }[];
   steps: { detected: number; named: number; cards: number };
   log: LogEvent[];
