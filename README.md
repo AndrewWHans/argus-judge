@@ -12,6 +12,7 @@ Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one
 | [documentation/local-setup.md](documentation/local-setup.md) | Step-by-step setup on a new machine, with troubleshooting |
 | [mod-classifier/README.md](mod-classifier/README.md) | The signal classifier for raw IQ recordings, its trained models and the Burst Router page |
 | [frontend/README.md](frontend/README.md) | The dashboard and the chat agent |
+| [direction-sim/README.md](direction-sim/README.md) | Juan Maddela's squad direction simulation |
 | [finetune/README.md](finetune/README.md) | How the checkpoint is trained and evaluated |
 
 ## What it does
@@ -125,6 +126,7 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
 | `POST /contacts` | Takes `{"profile", "fields"}` and returns who that role's review cards will call, in order, for the setup screen's preview |
 | `POST /live/role` | Takes `{"profile", "setup", "emitters"}`: who is listening and the site's authorised-devices list. The live risk report is rebuilt with them (`/live/start` takes the same) |
+| `GET /direction` | Direction to each drone from the simulation in `direction-sim/`: band, protocol, compass direction and bearing, distance text and band, trend, uncertainty, how it was located, actions and the playbook's first step. `{"available": false}` when the simulation is not running. Simulated, not live data |
 | `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
 
 `/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `/scan` and `POST /scene` also take added files: `data` (recordings: data files or rtl_power / hackrf_sweep CSVs, added to the scene's signals or scanned alone with `"scene": null`), `knowledge` (Laya question files, replacing the built-in ones) and `emitters` (lists of the site's known emitters, which the site check counts as normal; see `pipeline/uploads.py`). `GET /scene` takes the profile and site answers as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, the risk summary and the scan pace, for the Scan page. A result's `site_report.risk` is the scan ordered by risk (`pipeline/risk.py`).
@@ -145,6 +147,7 @@ One result is kept at a time, in memory. A second run started while one is going
 | Recordings for Replay | `ARGUS_REPLAY_DIR` environment variable (a folder of `.sigmf-meta` files) | `mod-classifier/captures/2026-12-02-room-night` |
 | Let the chat model reword review cards | `ARGUS_POLISH` environment variable (`1` to switch on) | off |
 | Longest wait for the chat model to reword a review card | `ARGUS_POLISH_TIMEOUT_S` environment variable, in seconds | 30 |
+| Where the direction simulation serves its picture | `ARGUS_DIRECTION_URL` environment variable | `http://localhost:8080/picture` |
 | How long a demo scan plays on the Scan page | `ARGUS_SCAN_PACE` environment variable, in seconds (3 to 120) | 18 |
 
 The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
@@ -176,6 +179,22 @@ Read that number with two things in mind:
 - **The eight named types are tested on held-out rows of the same recordings set.** Only `other` is tested on signal types absent from training.
 
 Training takes hours and is done beforehand. The steps, the data sources and the earlier runs are in [finetune/README.md](finetune/README.md) and in [the write-up](documentation/document.md#7-the-model).
+
+## Direction (simulation)
+
+[direction-sim/](direction-sim/README.md), built by Juan Maddela, simulates a squad carrying fielded RF gear (wearable detectors, an EW backpack, a handheld direction finder) and works out, per drone, its compass direction, a distance band, whether it is getting closer, how it was located, and what to do. The sensors are emulated with assumed performance, so everything it shows is **simulated, not live data**. It runs on its own, next to the app:
+
+```bash
+cd direction-sim
+pip install -r requirements.txt   # numpy only; the repository's .venv already has it
+python -m sim.field_demo          # serves /picture on http://localhost:8080
+```
+
+The Argus service reads it at `GET /direction` (`pipeline/direction.py`; set `ARGUS_DIRECTION_URL` to point elsewhere) and returns `{"available": false}` when it is not running, so the app never depends on it. With it running:
+
+- **RF expert** shows a **Direction (simulation)** panel: a compass rose with you at the centre and each drone at its bearing and distance band, trend arrows, and how each was located, under a banner saying it is simulated squad gear.
+- **Overview** adds the direction and trend to matching drone rows ("NE · about 600 m · getting closer"), tagged *simulated*.
+- The drone review card's first step comes from the playbook's rules on distance band and trend (getting closer or close: take cover, report it, stay put; moving away: report it, keep Argus running; far and holding still: report it). Rules only, never the language model.
 
 ## The IQ signal classifier
 
@@ -236,4 +255,5 @@ python -m pytest tests
 | [data/](data/) | The knowledge files, the 774 test observations and the training observations |
 | [tests/](tests/) | Tests for file checking, the chat context, checkpoint selection and the HTTP service |
 | [mod-classifier/](mod-classifier/) | The IQ signal classifier: dataset loaders, training on CRC, trained models and the Burst Router page |
+| [direction-sim/](direction-sim/README.md) | Juan Maddela's squad direction simulation: compass direction, distance band and trend per drone, served at `/picture`. Runs on its own; simulated, not live data |
 | [documentation/](documentation/) | The project write-up with its figures, and the local setup guide |

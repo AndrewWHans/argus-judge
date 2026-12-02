@@ -6,6 +6,7 @@
     "urgency",
     "detected",
     "do_now",
+    "walk",
     "characteristics",
     "contacts",
     "report_info",
@@ -178,6 +179,7 @@
         "bandwidth",
         "strength_vs_noise",
         "distance",
+        "direction",
         "pattern",
         "first_seen",
         "duration",
@@ -192,6 +194,43 @@
         "What Argus measured: frequency, width, strength",
         "Which of your systems were affected, if any",
         "Screenshots of the Argus report"
+      ],
+      "first_step_by_direction": [
+        {
+          "when": {
+            "trend": [
+              "closer"
+            ]
+          },
+          "step": "Take cover, report it, stay put."
+        },
+        {
+          "when": {
+            "distance_band": [
+              "near"
+            ]
+          },
+          "step": "Take cover, report it, stay put."
+        },
+        {
+          "when": {
+            "trend": [
+              "away"
+            ]
+          },
+          "step": "Report it, keep Argus running."
+        },
+        {
+          "when": {
+            "distance_band": [
+              "far"
+            ],
+            "trend": [
+              "steady"
+            ]
+          },
+          "step": "Report it."
+        }
       ]
     },
     {
@@ -250,7 +289,19 @@
         "What Argus measured: frequency, width, strength",
         "Which of your systems were affected, if any",
         "Screenshots of the Argus report"
-      ]
+      ],
+      "guided_walk": {
+        "profiles": [
+          "commercial_ship"
+        ],
+        "title": "Find the device",
+        "steps": [
+          "Watch the live signal strength below as you walk.",
+          "Stronger means closer: keep going the way it rises.",
+          "Where it stops rising, look around you for the device.",
+          "Move slowly: walls, decks and people weaken the signal, so give it a few seconds."
+        ]
+      }
     },
     {
       "id": "distress_beacon",

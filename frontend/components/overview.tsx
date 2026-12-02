@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useAnalysis, type AnalysisSummary, type SiteReport as SiteReportData } from "@/hooks/use-analysis";
 import { useChatPanel } from "@/hooks/use-chat-panel";
 import { useCurrentReport } from "@/hooks/use-current-report";
+import { useDirection } from "@/hooks/use-direction";
 import { useLive } from "@/hooks/use-live";
 import { useProfile } from "@/hooks/use-profile";
 import { useT } from "@/lib/i18n";
@@ -130,6 +131,7 @@ export const Overview: FC = () => {
   const closePacket = usePacketView((s) => s.close);
   const chatOpen = useChatPanel((s) => s.open);
   const current = useCurrentReport();
+  const direction = useDirection();
   const sweeping = running || scanning;
 
   let body;
@@ -144,6 +146,7 @@ export const Overview: FC = () => {
         report={current.report}
         actions={<ReportActions summary={liveSummary(current.report, device)} />}
         reviewable
+        direction={direction}
       />
     );
   } else if (current?.source === "scan" && summary) {
@@ -161,6 +164,7 @@ export const Overview: FC = () => {
           actions={<ReportActions summary={summary} />}
           reviewable
           onReplay={() => void replay()}
+          direction={direction}
         />
         <p className="text-muted-foreground text-sm">{t("report.ask", { n: summary.observations })}</p>
       </>
