@@ -18,6 +18,11 @@ type ProfileState = SavedProfile & {
   choose: (profile: string, fields: ProfileFields) => void;
   /** Back to the sign-in page. The answers stay, so switching back is quick. */
   switchRole: () => void;
+  /** The setup screen is open for the signed-in role ("Edit setup"). */
+  editing: boolean;
+  editSetup: () => void;
+  /** Close the setup screen without saving ("Skip for now" while editing). */
+  stopEditing: () => void;
 };
 
 function save(state: SavedProfile) {
@@ -63,15 +68,19 @@ export const useProfile = create<ProfileState>((set, get) => ({
 
   choose: (profile, fields) => {
     const next = { active: profile, fields: { ...get().fields, [profile]: fields } };
-    set(next);
+    set({ ...next, editing: false });
     save(next);
   },
 
   switchRole: () => {
     const next = { active: null, fields: get().fields };
-    set(next);
+    set({ ...next, editing: false });
     save(next);
   },
+
+  editing: false,
+  editSetup: () => set({ editing: true }),
+  stopEditing: () => set({ editing: false }),
 }));
 
 /** The answers that pick the site and frequency list (SITE_FIELDS in pipeline/lookup.py). */

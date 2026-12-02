@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FC } from "react";
-import { RadarIcon } from "lucide-react";
+import { FileAudioIcon, RadarIcon } from "lucide-react";
 
 import { LocationLine } from "@/components/location-line";
-import { OpenPacketLink } from "@/components/packet";
+import { RecordingPanel } from "@/components/added-files";
 import { PipelineView } from "@/components/pipeline-view";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import { useAnalysis } from "@/hooks/use-analysis";
 import { useProfile } from "@/hooks/use-profile";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { formatHz } from "@/lib/pipeline-trace";
+import { scanInputs } from "@/lib/laya-files";
 import { filledFields } from "@/lib/review";
 import { LEVEL_LABEL, logText, type Level, type RiskSummary } from "@/lib/risk";
 import { logTimes, logVisible, makeFlow, scanLength, signalsFinished, stageCounts } from "@/lib/scan-flow";
@@ -60,6 +61,7 @@ const LIKELY_BY_KIND: Record<string, MessageKey> = {
 export function likelyKey(signal: { kind?: string; title?: string }): MessageKey {
   if (signal.title === "Something on GPS") return "likely.gps";
   if (signal.title === "On the restricted list") return "likely.restricted";
+  if (signal.title === "Known at this site") return "likely.known";
   if (!signal.kind) return "likely.signal";
   return LIKELY_BY_KIND[signal.kind] ?? "likely.mystery";
 }
@@ -86,13 +88,18 @@ function useElapsed(active: boolean) {
   return elapsed;
 }
 
-/** The scene the Scan button will play, with its risk summary and scan log. */
+/** What the next scan will play (the demo scene and/or added recordings), with its risk summary and log. */
 function useScene(): Scene | null {
   const sceneName = useAnalysis((s) => s.scene);
+  const source = useAnalysis((s) => s.source);
+  const files = useAnalysis((s) => s.files);
   const profile = useProfile((s) => s.active);
   const answers = useProfile((s) => (s.active ? s.fields[s.active] : undefined));
   const [scene, setScene] = useState<Scene | null>(null);
-  const body = JSON.stringify({ name: sceneName, profile, fields: filledFields(answers) });
+  const body = useMemo(() => {
+    const { scene: name, ...added } = scanInputs(source, sceneName, files);
+    return JSON.stringify({ name, ...added, profile, fields: filledFields(answers) });
+  }, [source, sceneName, files, profile, answers]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,10 +133,11 @@ export const ScanHero: FC<{
   onScan: () => void;
   /** Set when an earlier result exists; shows a "See last result" link instead of jumping to it. */
   onShowLast?: () => void;
-  error?: string | null;
+  error?: { message: string; field: string | null } | null;
 }> = ({ scanning, onScan, onShowLast, error }) => {
   const { t, language } = useT();
   const scene = useScene();
+  const [recording, setRecording] = useState(false);
   const setScanMinMs = useAnalysis((s) => s.setScanMinMs);
   const elapsed = useElapsed(scanning);
 
@@ -249,7 +257,18 @@ export const ScanHero: FC<{
             {t("scan.start")}
           </button>
         )}
-        {!scanning && <OpenPacketLink />}
+        {!scanning && (
+          <button
+            type="button"
+            aria-expanded={recording}
+            aria-controls="use-recording"
+            onClick={() => setRecording((open) => !open)}
+            className="hover:bg-muted/70 flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors motion-reduce:transition-none"
+          >
+            <FileAudioIcon aria-hidden className="size-4" />
+            {t("rec.use")}
+          </button>
+        )}
         {!scanning && onShowLast && (
           <button
             type="button"
@@ -261,9 +280,11 @@ export const ScanHero: FC<{
         )}
       </div>
 
-      {error && !scanning && (
+      {recording && !scanning && <RecordingPanel id="use-recording" onClose={() => setRecording(false)} />}
+
+      {error && !scanning && !(recording && error.field) && (
         <p role="alert" className="text-sm text-rose-400">
-          {error}
+          {error.message}
         </p>
       )}
     </section>

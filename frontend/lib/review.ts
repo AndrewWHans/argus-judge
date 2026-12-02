@@ -13,13 +13,20 @@ export type SetupField = {
   hint?: string;
 };
 
+/** A group of setup fields under one heading ("Who to call"). */
+export type SetupSection = { id: string; title: string; fields: string[] };
+
 /** One role on the sign-in page (GET /profiles). */
 export type Profile = {
   id: string;
   label: string;
   who: string;
   setup_fields: SetupField[];
+  setup_sections?: SetupSection[];
 };
+
+/** Who a role's cards will call, in order (POST /contacts). */
+export type PreviewContact = { id: string; short: string; name: string; status: Contact["status"] };
 
 export type ProfileFields = Record<string, string>;
 
@@ -126,4 +133,18 @@ export function hostOf(link: string): string {
   } catch {
     return link;
   }
+}
+
+/**
+ * The setup screen's preview: "Your cards will call: Team leader → S6". A contact whose
+ * phone is blank says so; one on board needs no phone.
+ */
+export function previewText(
+  contacts: readonly PreviewContact[],
+  t: (key: "setup.preview" | "setup.notSetUp", vars?: Record<string, string>) => string,
+): string {
+  const names = contacts.map((contact) =>
+    contact.status === "not_set_up" ? `${contact.short} (${t("setup.notSetUp")})` : contact.short,
+  );
+  return t("setup.preview", { contacts: names.join(" → ") });
 }

@@ -3,7 +3,7 @@
 import { create } from "zustand";
 
 import { currentProfile, siteAnswers } from "@/hooks/use-profile";
-import type { LayaRole } from "@/lib/laya-files";
+import { readFile, scanInputs, type AddedFile, type LayaRole, type ScanSource } from "@/lib/laya-files";
 import type { RiskSummary } from "@/lib/risk";
 
 export type SiteGroup = "needs_review" | "unknown" | "expected";
@@ -76,6 +76,8 @@ export type AnalysisSummary = {
   profile?: string | null;
   /** The sign-in answers that picked the site and frequency list (site type, region). */
   setup?: Record<string, string>;
+  /** Files added in the app that this result includes (POST /scan). */
+  added?: { recordings: string[]; knowledge: string[]; emitters: string[]; known_emitters: number };
 };
 
 export type AnalysisError = { message: string; field: LayaRole | null };
@@ -103,9 +105,17 @@ type AnalysisState = {
   setScene: (scene: SceneName) => void;
   /** Read the remembered scene; called once in the browser, after the first render. */
   restoreScene: () => void;
-  run: (knowledge: File[], data: File[]) => Promise<boolean>;
-  /** Run a built-in scene (no uploads), for the Scan button. Defaults to the picked one. */
-  scan: (scene?: SceneName) => Promise<boolean>;
+  /**
+   * Files added in the app ("Use a recording instead", "Add data"): recordings, Laya question
+   * files and lists of known emitters. They go with every scan until removed.
+   */
+  files: AddedFile[];
+  addFiles: (files: FileList | File[]) => void;
+  removeFile: (id: string) => void;
+  /** What a scan plays: the demo scene (plus any added files), or only the added recordings. */
+  source: ScanSource;
+  /** Scan with Laya and the site check, then show the report. Defaults to the last source. */
+  scan: (source?: ScanSource) => Promise<boolean>;
   /** The "See last result" link: show a result left from an earlier run. */
   showLastResult: () => void;
   clear: () => Promise<void>;
@@ -133,10 +143,10 @@ async function pullAnalysis(set: (partial: Partial<AnalysisState>) => void): Pro
   return payload.running === true;
 }
 
-/** Shared by the Library, which starts a run, and the thread, which reflects it. */
+/** Shared by the Scan page and the report, which start scans, and the thread, which reflects them. */
 export const useAnalysis = create<AnalysisState>((set, get) => {
   /** POST to the Laya service and make the answer the current result. */
-  const submit = async (path: "classify" | "scan", makeBody: () => Promise<object>) => {
+  const submit = async (path: "scan", makeBody: () => Promise<object>) => {
     if (get().running) return false;
     set({ running: true, error: null });
     try {
@@ -200,22 +210,25 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
     }
   },
 
-  run: async (knowledge, data) => {
-    const upload = async (file: File) => ({ name: file.name, text: await file.text() });
-    const ok = await submit("classify", async () => ({
-      knowledge: await Promise.all(knowledge.map(upload)),
-      data: await Promise.all(data.map(upload)),
-    }));
-    // A Library run was asked for in this session, so its result is shown.
-    if (ok) set({ showResult: true });
-    return ok;
+  files: [],
+  addFiles: (list) => {
+    const added = Array.from(list).map((file) => ({ id: crypto.randomUUID(), name: file.name, text: null, check: null, file }));
+    if (added.length === 0) return;
+    set({ files: [...get().files, ...added.map(({ file: _file, ...item }) => item)] });
+    for (const item of added) {
+      void readFile(item.file).then(({ text, check }) =>
+        set({ files: get().files.map((file) => (file.id === item.id ? { ...file, text, check } : file)) }),
+      );
+    }
   },
+  removeFile: (id) => set({ files: get().files.filter((file) => file.id !== id) }),
+  source: "scene",
 
-  scan: async (scene = get().scene) => {
+  scan: async (source = get().source) => {
     if (get().running || get().scanning) return false;
     const started = Date.now();
-    set({ scanning: true, showResult: false });
-    const ok = await submit("scan", async () => ({ scene }));
+    set({ scanning: true, showResult: false, source });
+    const ok = await submit("scan", async () => scanInputs(source, get().scene, get().files));
     const left = get().scanMinMs - (Date.now() - started);
     if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
     set({ scanning: false, showResult: ok });

@@ -26,7 +26,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SiteReport } from "@/components/site-report";
 import { ScanHero } from "@/components/scan-hero";
-import { PacketExport, PacketView, usePacketView } from "@/components/packet";
+import { ReportActions } from "@/components/added-files";
+import { PacketView, usePacketView } from "@/components/packet";
 import { locationFromSummary } from "@/lib/packet";
 import { ANALYSIS_POLL_MS, useAnalysis } from "@/hooks/use-analysis";
 import { translateQuestion, useLanguage, useT } from "@/lib/i18n";
@@ -409,10 +410,11 @@ const ThreadWelcome: FC = () => {
           scanning={sweeping}
           onScan={() => {
             closePacket();
-            void scan();
+            // The big button always plays the demo scene; a recording has its own button.
+            void scan("scene");
           }}
           onShowLast={summary && !sweeping ? showLastResult : undefined}
-          error={error?.message}
+          error={error}
         />
       </div>
     );
@@ -421,9 +423,10 @@ const ThreadWelcome: FC = () => {
   if (report) {
     return (
       <div className="aui-thread-welcome-root mb-6 flex flex-col px-2">
-        {summary.scene && (
+        {(summary.scene || summary.added) && (
           <div className="text-muted-foreground mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            {/* Which scene this is lives in the "Demo data" badge's tooltip, at the top right. */}
+            {/* Scans the same source again (demo scene or recording) with the files added so far.
+                Which scene this is lives in the "Demo data" badge's tooltip, at the top right. */}
             <button
               type="button"
               onClick={() => void scan()}
@@ -436,7 +439,7 @@ const ThreadWelcome: FC = () => {
         <SiteReport
           report={report}
           location={locationFromSummary(summary)}
-          actions={<PacketExport summary={summary} />}
+          actions={<ReportActions summary={summary} />}
           reviewable
           onReplay={() => void replay()}
         />
