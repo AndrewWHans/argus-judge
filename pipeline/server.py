@@ -1,4 +1,4 @@
-"""HTTP service the dashboard uses to run Laya and read back what it found."""
+"""HTTP service the dashboard uses: listen live with the HackRF, run Laya, and read back what was found."""
 
 import json
 import threading
@@ -12,6 +12,8 @@ from pydantic import BaseModel
 
 from pipeline import analysis, checkpoint
 from pipeline.context import build_context, build_summary
+from pipeline.live_context import build_live_context, build_live_summary
+from pipeline.live_session import LiveSession
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
 from pipeline.lookup import check_all, load_site, provenance
 
@@ -73,9 +75,23 @@ SCENES = {
 }
 
 
+class LiveStartRequest(BaseModel):
+    source: str = "radio"
+
+
 class ReclassifyRequest(BaseModel):
     count: int | None = None
     remaining: bool = False
+
+
+def _live_update(snapshot):
+    """Each live result becomes the current one, so the chat answers from what the radio hears now."""
+    global _active, _source
+    _active = {"summary": build_live_summary(snapshot), "context": build_live_context(snapshot)}
+    _source = None
+
+
+_live = LiveSession(on_update=_live_update)
 
 
 def _uploads(value):
@@ -93,6 +109,8 @@ def _state():
 
 @app.exception_handler(RequestValidationError)
 def _incomplete_request(request, exc):
+    if "/live/" in request.url.path:
+        return _error(400, 'Say which source to listen with: "radio" or "replay".')
     if request.url.path.rstrip("/").endswith("/reclassify"):
         return _error(400, "Say how many rows to classify, as a whole number.")
     return _error(400, "Both a knowledge file and a data file are required.")
@@ -107,6 +125,28 @@ def health():
 def context():
     """The current classification, as the chat model reads it."""
     return _state()
+
+
+@app.get("/live")
+def live():
+    """What the radio has heard so far: each stop, the labels over recent passes, and the alerts."""
+    return _live.snapshot()
+
+
+@app.post("/live/start")
+def live_start(request: LiveStartRequest):
+    """Start listening: "radio" is the HackRF, "replay" plays saved recordings instead. Receive only."""
+    try:
+        return _live.start(request.source)
+    except RuntimeError as exc:
+        return _error(409, str(exc))
+    except Exception as exc:  # no radio software, a missing replay folder, a broken model file
+        return _error(400, f"Could not start listening: {exc}")
+
+
+@app.post("/live/stop")
+def live_stop():
+    return _live.stop()
 
 
 @app.delete("/context")
