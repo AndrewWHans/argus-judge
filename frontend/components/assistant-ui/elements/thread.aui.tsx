@@ -24,7 +24,12 @@ import {
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SiteReport } from "@/components/site-report";
+import { ScanHero } from "@/components/scan-hero";
+import { PacketExport, PacketView, usePacketView } from "@/components/packet";
+import { locationFromSummary } from "@/lib/packet";
 import { ANALYSIS_POLL_MS, useAnalysis } from "@/hooks/use-analysis";
+import { translateQuestion, useLanguage, useT } from "@/lib/i18n";
 import eagleIcon from "@/app/eagle_icon.png";
 import { cn } from "@/lib/utils";
 import {
@@ -237,7 +242,8 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
+              // pb-5 leaves the bottom strip free for the fixed "Demo data" label.
+              "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-5 md:pb-6",
               !isEmpty &&
                 "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
             )}
@@ -373,6 +379,70 @@ const ThreadScrollToBottom: FC = () => {
 const ThreadWelcome: FC = () => {
   const running = useAnalysis((s) => s.running);
   const summary = useAnalysis((s) => s.summary);
+  const error = useAnalysis((s) => s.error);
+  const scan = useAnalysis((s) => s.scan);
+  const scanning = useAnalysis((s) => s.scanning);
+  const showResult = useAnalysis((s) => s.showResult);
+  const showLastResult = useAnalysis((s) => s.showLastResult);
+  const { t } = useT();
+  const opened = usePacketView((s) => s.opened);
+  const closePacket = usePacketView((s) => s.close);
+  const sweeping = running || scanning;
+  const report = sweeping ? null : summary?.site_report;
+
+  // A packet opened at HQ: shown on its own until closed, and never mixed with this computer's result.
+  if (opened && !sweeping) {
+    return (
+      <div className="aui-thread-welcome-root mb-6 flex flex-col px-2">
+        <PacketView packet={opened.packet} report={opened.report} onClose={closePacket} />
+      </div>
+    );
+  }
+
+  // The Scan page is the main page: on every load, while a scan runs, and until a result is
+  // asked for in this page session. A result left from earlier is one click away.
+  if (sweeping || !summary || !showResult) {
+    return (
+      <div className="aui-thread-welcome-root mb-6 flex flex-col px-2">
+        <ScanHero
+          scanning={sweeping}
+          onScan={() => {
+            closePacket();
+            void scan();
+          }}
+          onShowLast={summary && !sweeping ? showLastResult : undefined}
+          error={error?.message}
+        />
+      </div>
+    );
+  }
+
+  if (report) {
+    return (
+      <div className="aui-thread-welcome-root mb-6 flex flex-col px-2">
+        {summary.scene && (
+          <div className="text-muted-foreground mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {/* Which scene this is lives in the "Demo data" badge's tooltip, at the top right. */}
+            <button
+              type="button"
+              onClick={() => void scan()}
+              className="text-foreground underline-offset-2 hover:underline"
+            >
+              {t("scan.again")}
+            </button>
+          </div>
+        )}
+        <SiteReport
+          report={report}
+          location={locationFromSummary(summary)}
+          actions={<PacketExport summary={summary} />}
+        />
+        <p className="text-muted-foreground mt-5 text-sm">
+          {t("report.ask", { n: summary.observations })}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="aui-thread-welcome-root mb-6 flex flex-col px-2">
@@ -416,12 +486,22 @@ const SUGGESTION_MARK =
   "text-muted-foreground/60 group-hover:text-foreground font-mono text-xs transition-colors motion-reduce:transition-none";
 
 const ThreadSuggestions: FC = () => {
-  const grounded = useAnalysis((s) => s.summary !== null && !s.running);
+  // Only next to a result on screen, not on the Scan page.
+  const packetOpen = usePacketView((s) => s.opened !== null);
+  const grounded =
+    useAnalysis((s) => s.summary !== null && s.showResult && !s.running && !s.scanning) && !packetOpen;
+  // Questions built from this run's site report, when there is one.
+  const reportQuestions = useAnalysis((s) => s.summary?.site_report?.questions);
+  const language = useLanguage((s) => s.language);
+  // Shown and sent in the chosen language, so the chat is asked in it too.
+  const prompts = (reportQuestions?.length ? reportQuestions : ANALYSIS_PROMPTS).map((prompt) =>
+    translateQuestion(prompt, language),
+  );
 
   return (
     <div className="aui-thread-welcome-suggestions flex w-full flex-col">
       {grounded &&
-        ANALYSIS_PROMPTS.map((prompt) => (
+        prompts.map((prompt) => (
           <div key={prompt} className={SUGGESTION_ROW}>
             <ThreadPrimitive.Suggestion
               prompt={prompt}
