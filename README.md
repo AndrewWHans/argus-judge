@@ -6,7 +6,7 @@ Argus tells someone who is not an RF expert what signals are on the air around t
 
 **HackRF → signal classifier (LightGBM) → local chat model → the app.**
 
-Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one computer, with no cloud service.
+Started at SprintHack@ND and built by Gabriel Marques, Diana Lara, Inez Odon, José Lima, Juan Maddela and Andrew Hans ([who built what](documentation/team.md)). Everything runs on one computer, with no cloud service.
 
 | Read | For |
 |---|---|
@@ -16,6 +16,8 @@ Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one
 | [finetune/README.md](finetune/README.md) | How the signal classifier is trained and tested |
 | [mod-classifier/README.md](mod-classifier/README.md) | The IQ classifier research code, the live radio code and the Burst Router page |
 | [direction-sim/](direction-sim/README.md) | Juan Maddela's squad direction simulation |
+| [pipeline/README.md](pipeline/README.md) | The Argus service, module by module |
+| [documentation/team.md](documentation/team.md) | Who built what |
 
 ## What it does
 
@@ -89,9 +91,11 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `POST /contacts` | Takes `{"profile", "fields"}` and returns who that role's review cards will call, in order, for the setup screen's preview |
 | `POST /live/role` | Takes `{"profile", "setup", "emitters"}`: who is listening and the site's authorised-devices list. The live risk report is rebuilt with them (`/live/start` takes the same) |
 | `GET /direction` | Direction to each drone from the simulation in `direction-sim/`: band, protocol, compass direction and bearing, distance text and band, trend, uncertainty, how it was located, actions and the playbook's first step. `{"available": false}` when the simulation is not running. Simulated, not live data |
+| `GET /bands` | The bands to watch at this site, most urgent first, for the role and site answers (query parameters). From the band table only |
+| `GET /model-health` | How far to trust each classifier class, which radios suit it, and the known issues (`pipeline/reliability.py`). 404 when `data/context/model_reliability.json` is missing (built by `scripts/build_classifier_reliability.py`) |
 | `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
 
-`/live/start` and `/live/role` take the role's `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `emitters` are lists of the site's known emitters, which the site check counts as normal (`pipeline/uploads.py`). `GET /model-health` returns how reliable each class is; `GET /bands` the bands to watch at this site. A result's `site_report.risk` is the report ordered by risk (`pipeline/risk.py`).
+`/live/start` and `/live/role` take the role's `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `emitters` are lists of the site's known emitters, which the site check counts as normal (`pipeline/uploads.py`). A result's `site_report.risk` is the report ordered by risk (`pipeline/risk.py`).
 
 One result is kept at a time, in memory: the live radio's latest.
 
@@ -154,16 +158,20 @@ python -m pytest tests
 - One operator at a time.
 - The classifier is weakest on LTE and FM at a place it has not heard before; see [finetune/README.md](finetune/README.md#signal-classifier-radiohound).
 - Alerts flag what stands out (restricted bands, possible jamming, unknown signals that keep coming back), nothing more.
+- Live listening needs a HackRF; other radios are untested.
 
 ## Repository map
 
 | Path | What is there |
 |---|---|
-| [pipeline/](pipeline/) | Live listening, the signal classifier, the site check, review cards, chat context and the HTTP service |
+| [pipeline/](pipeline/README.md) | Live listening, the signal classifier, the site check, review cards, chat context and the HTTP service |
 | [frontend/](frontend/) | The app: Overview, live listening (RF expert), Reliability and data, chat, the LangGraph agent and the proxies |
 | [finetune/](finetune/) | Data converters and training for the signal classifier (and the archived Laya scripts) |
 | [data/](data/) | The site check files (`data/context/`), and the archived Laya knowledge and observation files |
 | [tests/](tests/) | Tests for the pipeline and the HTTP service |
 | [mod-classifier/](mod-classifier/) | The live radio code, the IQ classifier research (training on CRC) and the Burst Router page |
 | [direction-sim/](direction-sim/README.md) | Juan Maddela's squad direction simulation: compass direction, distance band and trend per drone, served at `/picture`. Runs on its own; simulated, not live data |
-| [documentation/](documentation/) | The project write-up with its figures, and the local setup guide |
+| [collect/](collect/README.md) | Over-the-air recordings with RadioHound's signal generator, for the signal classifier |
+| [models/](models/) | The signal classifier (committed) and the archived Laya checkpoint (not committed) |
+| [context_sources/](context_sources/), [scripts/](scripts/) | Builders for the site-check data and the reliability files in `data/context/` |
+| [documentation/](documentation/) | The project write-up with its figures, the local setup guide, the demo plan and [who built what](documentation/team.md) |

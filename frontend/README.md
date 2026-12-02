@@ -1,5 +1,7 @@
 The Argus app: it listens with a HackRF (or plays saved recordings), names each signal with the signal classifier, says what needs doing in plain words, ordered by risk, shows the live spectrum in detail for technical users, says how far to trust the classifier, and opens a local chat that explains it all. It is a Next.js UI on [assistant-ui](https://github.com/assistant-ui/assistant-ui), with a small LangGraph agent (`backend/agent.ts`) on Ollama.
 
+José Lima built the first version (chat app and agent). Diana Lara built the sign-in, Overview, review cards, Scan and Data pages and the combined app; Gabriel Marques built the live monitor (RF expert page). Details per file in [team.md](../documentation/team.md).
+
 ## Getting started
 
 1. Set up the pipeline's Python environment from the repository root (see the [root README](../README.md)):
@@ -97,9 +99,22 @@ app/page.tsx                    the app shell
 components/app-shell.tsx        sign-in, navigation bar, the three pages, shared chat and polling
 components/nav-bar.tsx          logo, page links, live status, language and role
 components/overview.tsx         the executive view
-components/monitor/             Gabriel's live monitor (RF expert page)
+components/monitor/             Gabriel's live monitor (RF expert page):
+  monitor.tsx                     the page: panels, device, alerts, panorama, waterfall
+  status-hero.tsx                 the one-line verdict: idle, clear, warning or critical
+  around-you.tsx                  one card per kind of signal heard steadily
+  alerts.tsx                      the alert list, each with an Ask button for the chat
+  spectrum-panorama.tsx           the spectrum of one stop, dB above the noise floor
+  waterfall.tsx                   the spectrum over time, sharing the panorama's axis
+  device-card.tsx                 the HackRF in use (serial, firmware, rate, gain)
+  auto-explain.tsx                the chat speaks up after the first round and on critical alerts
+components/direction-panel.tsx  direction to each drone, from Juan Maddela's simulation
+components/stop-list.tsx        one row per stop: its spectrum and steadiest label; click to zoom
 components/data-page.tsx        Reliability and data: Air View, then backend-view.tsx
 components/sign-in.tsx          Who's using Argus? and Set up for your team
+components/role-menu.tsx        the role chip: Edit setup, Switch role, Sign out
+components/language-menu.tsx    the globe button: English, Spanish, French
+components/location-line.tsx    the site's location, with a warning when a signal sits on GPS
 components/site-report.tsx      the risk-ordered report, rows with Next steps, scan strip, browse by type
 components/review-card.tsx      one review card: steps, contacts, Copy report
 components/frequency-strip.tsx  the slim 100 MHz to 6 GHz strip
@@ -107,11 +122,16 @@ components/added-files.tsx      Add data (known-devices lists), the shared file 
 components/packet.tsx           Package for HQ, Open a packet
 components/live-sync.tsx        polls GET /live on every page; tells the service who is listening
 components/chat-panel.tsx       chat runtime, side panel, useAsk()
+backend/agent.ts                the LangGraph chat agent (port 2024)
+app/api/[..._path]/route.ts     proxy to the agent (see Deployment security)
 hooks/use-live.ts               the live snapshot, hold, history, zoom, alerts
 hooks/use-added-files.ts        the known-devices lists added in the app
 hooks/use-current-report.ts     the report the pages show: the live one
 hooks/use-profile.ts            the signed-in role and its answers
 hooks/use-view.ts               which page, from the URL
+hooks/use-chat-panel.ts         chat panel closed, open or expanded, and the unread dot
+hooks/use-direction.ts          polls GET /direction
+hooks/use-element-size.ts       an element's size, for the charts
 lib/view-url.ts                 page <-> URL, ?fresh=1 (tested)
 lib/frequency-strip.ts          strip positions and ticks (tested)
 lib/risk.ts                     risk levels, headline, log sentences (tested)
@@ -120,6 +140,14 @@ lib/report-types.ts             the report and summary shapes the service sends
 lib/backend-view.ts             reliability types and the CSV (tested)
 lib/packet.ts                   the packet (tested)
 lib/signals.ts, lib/panorama.ts live types and spectrum maths (tested)
+lib/summary.ts                  the monitor's verdict and kinds of signal, in plain words (tested)
+lib/example-alert.ts            a made-up alert for the demo, never sent to the server
+lib/direction.ts                direction types and helpers (tested)
+lib/review.ts                   roles and review card types (tested)
+lib/pipeline-trace.ts           the seven-stage trace and its timeline (tested)
+lib/air-view.ts                 Air View helpers (tested)
+lib/level-style.ts              a risk level's colour, likely name and frequency
+lib/request-context.ts          the proxy's same-site check
 lib/i18n.ts                     English, Spanish and French
 ```
 
