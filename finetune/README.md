@@ -331,6 +331,38 @@ threshold from 0.3 to 0.9: the remaining errors are confident (LTE as `wifi`, FM
 `bluetooth`), so the threshold cannot remove them. That needs room recordings in
 training.
 
+### Training on room recordings
+
+Rule-labelled detections from our own recordings join the training set
+(`finetune/room_dataset.py`; Wi-Fi is not among them while its rule is off). Each place
+is scored by a model trained on the lab view plus the *other* places, next to the
+lab-only model, so the numbers are never measured on a place the model trained on:
+
+```bash
+python -m finetune.room_dataset mod-classifier/captures/2026-12-02-{room-night,classroom,library}
+ARGUS_TRAIN_THREADS=6 python -W ignore -m finetune.train_classifier --views clean,no_rate
+```
+
+`ARGUS_TRAIN_THREADS` (and `--workers` on the dataset builders) keep the computer usable
+while it trains; at 6 workers the whole run, lab views included, takes about 25 minutes.
+
+Result on 2026-12-02 (2,473 room detections: bedroom overnight, classroom, library):
+
+| Held-out place | Class | n | Lab only | Lab + other places |
+|---|---|---|---|---|
+| bedroom | BLE | 539 | 90.7% | 98.0% |
+| bedroom | FM | 448 | 69.2% | 88.6% |
+| bedroom | LTE | 43 | 14.0% | 37.2% |
+| bedroom | noise | 1,231 | 41.3% | 72.0% |
+| library | LTE | 20 | 10.0% | 50.0% |
+| library | FM | 34 | 5.9% | 14.7% |
+| library | noise | 101 | 3.0% | 44.6% |
+| classroom | BLE | 19 | 73.7% | 100% |
+
+The lab test groups did not move (clean 99.0%, stress 85.1%), and the threshold is now
+0.52. This model is the one shipped. LTE and FM at a new place are still weak: there
+are only two LTE carriers and mostly one FM station in the data.
+
 ## Files
 
 | File | Purpose |
