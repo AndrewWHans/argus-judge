@@ -6,8 +6,7 @@ import { AnchorIcon, LoaderIcon, PhoneIcon, ShieldIcon } from "lucide-react";
 import { LanguageMenu } from "@/components/language-menu";
 import { Logo } from "@/components/nav-bar";
 import { Button } from "@/components/ui/button";
-import { useAnalysis } from "@/hooks/use-analysis";
-import { siteAnswers, useProfile } from "@/hooks/use-profile";
+import { useProfile } from "@/hooks/use-profile";
 import { useView } from "@/hooks/use-view";
 import { useT, type MessageKey } from "@/lib/i18n";
 import {
@@ -129,13 +128,6 @@ const Setup: FC<{ profile: Profile; onChange: () => void }> = ({ profile, onChan
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // A result checked for another role or site expects other bands: start from the Scan page.
-    const summary = useAnalysis.getState().summary;
-    const site = JSON.stringify(siteAnswers(answers));
-    const changed =
-      (summary?.profile && summary.profile !== profile.id) ||
-      (summary?.setup !== undefined && JSON.stringify(summary.setup) !== site);
-    if (changed) void useAnalysis.getState().clear();
     if (!editing) useView.getState().setView(profile.lands_on ?? "overview");
     choose(profile.id, answers);
   };

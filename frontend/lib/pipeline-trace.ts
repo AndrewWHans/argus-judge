@@ -1,10 +1,8 @@
 /**
  * The pipeline trace (pipeline/trace.py): what each of seven stages found for one signal,
- * and the timeline the Scan page plays it on. Pure, tested in pipeline-trace.test.ts.
+ * and a timeline to play it on. Pure, tested in pipeline-trace.test.ts.
  *
- * Today the traces come from GET/POST /scene, all at once, and the page replays them one
- * signal at a time. A live capture can send the same `SignalTrace` objects as each stage
- * finishes; only `progressAt` would then be replaced by the live position.
+ * No page shows traces since the Scan page was removed; `formatHz` is still shared.
  */
 import type { ReviewCard, Urgency } from "./review";
 

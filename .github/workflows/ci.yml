@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      # The tests never load Laya, so skip requirements.txt (laya pulls torch).
+      # Only what the tests need; they never touch a radio or Ollama.
       - run: pip install fastapi uvicorn pytest httpx2 numpy h5py unrar-cffi lightgbm scikit-learn
       - run: python -m pytest tests
 

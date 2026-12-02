@@ -1,4 +1,4 @@
-import { AIMessage, SystemMessage } from "@langchain/core/messages";
+import { SystemMessage } from "@langchain/core/messages";
 import { ChatOllama } from "@langchain/ollama";
 import { MessagesAnnotation, StateGraph } from "@langchain/langgraph";
 
@@ -32,9 +32,7 @@ const NOT_LISTENING =
 const UNREACHABLE =
   "The part of the app that listens to the radio is not running, so you have nothing to answer from. " +
   "Reply in one or two short sentences: tell them to start the app and ask again. Do not invent signals.";
-const STILL_CLASSIFYING = "Laya is still classifying. Ask again when it finishes.";
-
-type PipelineContext = { active: boolean; running: boolean; context?: string };
+type PipelineContext = { active: boolean; context?: string };
 
 const model = new ChatOllama({
   // Must be the model the pipeline keeps loaded; a small GPU cannot hold two.
@@ -62,10 +60,6 @@ function instructions(pipeline: PipelineContext | null) {
 const callModel = async (state: typeof MessagesAnnotation.State) => {
   // Read on every turn and kept out of state, so each answer uses what the radio hears now.
   const pipeline = await readPipelineContext();
-  if (pipeline?.running) {
-    // A Laya run (from the API) has the GPU; calling Ollama now would load its model back over it.
-    return { messages: [new AIMessage(STILL_CLASSIFYING)] };
-  }
   const response = await model.invoke([new SystemMessage(instructions(pipeline)), ...state.messages]);
   return { messages: [response] };
 };

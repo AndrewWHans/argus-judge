@@ -11,7 +11,7 @@ Written by Gabriel on 2026-11-13 from `main` at `49467c6`, as a review of the wo
 | #4 `feat/capture-ingest` | 2026-11-11 | `pipeline/sweep.py`, `pipeline/iq.py`, `pipeline/ingest.py`: turn rtl_power / hackrf_sweep CSVs and cu8 / cs8 / SigMF recordings into Argus data files (`modulation: "unknown"`). Input side of the main Argus app only. |
 | #7 `feat/modulation-classifier` | 2026-11-13 | New `mod-classifier/` folder (134 commits, ~54k lines): dataset loaders, IQ windowing front end, training on CRC, trained weights, routing table, and the Burst Router UI. |
 
-`mod-classifier/` is a **separate classifier** from the Laya / tabular-LightGBM path in the main app. It reads raw IQ: each burst is resampled to 20 MS/s and cut into 4096-sample complex64 windows.
+`mod-classifier/` is a **separate classifier** from the LightGBM signal classifier the app uses live (`models/signal-classifier/`). It reads raw IQ: each burst is resampled to 20 MS/s and cut into 4096-sample complex64 windows.
 
 Other docs in the folder: [README.md](README.md) (entry point), [PLAN.md](PLAN.md) (original design), [DATA_ACQUISITION.md](DATA_ACQUISITION.md), [LICENCES.md](LICENCES.md), and [docs/history/](docs/history/) (the Nov 11 handoff and the overnight training log with its morning report).
 

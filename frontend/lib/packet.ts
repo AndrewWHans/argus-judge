@@ -7,7 +7,7 @@
  * but changing any value does. It shows a packet was not changed by accident or on the
  * way; it is not a signature, so it cannot prove who made the packet.
  */
-import type { AnalysisSummary, JammingAssessment, SiteGroup, SiteReport } from "@/hooks/use-analysis";
+import type { ReportSummary, JammingAssessment, SiteGroup, SiteReport } from "@/lib/report-types";
 import { translate, type MessageKey } from "./i18n";
 import { headline, LEVEL_LABEL, logText, type Level, type RiskRow, type RiskSummary } from "./risk";
 
@@ -38,8 +38,8 @@ export const GPS_TITLE = "Something on GPS";
 export const hasGpsInterference = (signals: readonly { title?: string }[]) =>
   signals.some((item) => item.title === GPS_TITLE);
 
-/** The sensor location behind a result, from what the Laya service recorded. */
-export function locationFromSummary(summary: AnalysisSummary): SensorLocation | null {
+/** The sensor location behind a result, from what the Argus service recorded. */
+export function locationFromSummary(summary: ReportSummary): SensorLocation | null {
   const site = summary.provenance?.site;
   if (site) return { name: site.name, latitude: site.latitude, longitude: site.longitude, source: "site_profile" };
   const name = summary.site_report?.site;
@@ -68,7 +68,7 @@ export type PacketBody = {
   site: { name: string; latitude?: number; longitude?: number; radius_km?: number; frequency_list?: string };
   /** The sensor's location and where it came from, plus whether GPS interference was seen. */
   location?: SensorLocation & { gps_interference_nearby: boolean };
-  /** The demo badge for built-in scenes, so demo data is never mistaken for a real recording. */
+  /** Where the signals came from, e.g. "Live: HackRF One" or "Live: Saved recordings". */
   data_source: string;
   versions: { band_table: string | null; site_profile: string | null; model: string | null };
   verdict: { code: SiteReport["verdict"]; headline: string };
@@ -101,7 +101,7 @@ export async function sha256Hex(text: string): Promise<string> {
 }
 
 /** The packet's contents, from a summary that has a site report. */
-export function packetBody(summary: AnalysisSummary, createdAt: Date): PacketBody {
+export function packetBody(summary: ReportSummary, createdAt: Date): PacketBody {
   const report = summary.site_report;
   if (!report) throw new Error("This result has no site report to package.");
   const found = summary.provenance;
@@ -125,7 +125,7 @@ export function packetBody(summary: AnalysisSummary, createdAt: Date): PacketBod
     ...(risk ? riskSections(risk, Boolean(report.jamming?.flagged)) : {}),
     site: found?.site ?? { name: report.site },
     location: { ...location, gps_interference_nearby: hasGpsInterference(signals) },
-    data_source: summary.scene?.badge ?? `Files: ${summary.data_name}`,
+    data_source: summary.data_name,
     versions: {
       band_table: found?.versions.band_table ?? null,
       site_profile: found?.versions.site_profile ?? null,
@@ -292,7 +292,7 @@ export async function openPacket(text: string): Promise<OpenResult> {
   return { ok: true, packet: parsed as Packet };
 }
 
-/** The site report card's data, rebuilt from a packet the same way the Laya service builds it. */
+/** The site report card's data, rebuilt from a packet the same way the Argus service builds it. */
 export function reportFromPacket(packet: Packet): SiteReport {
   const kinds = new Map<string, { kind: string; count: number; worst: SiteGroup }>();
   for (const item of packet.signals) {

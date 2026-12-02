@@ -2,10 +2,10 @@
 
 import { useEffect } from "react";
 
-import { useAnalysis } from "@/hooks/use-analysis";
+import { useAddedFiles } from "@/hooks/use-added-files";
 import { IDLE_POLL_MS, LISTENING_POLL_MS, liveRole, useLive } from "@/hooks/use-live";
 import { useProfile } from "@/hooks/use-profile";
-import { filesForScan } from "@/lib/laya-files";
+import { knownEmitters } from "@/lib/added-files";
 
 /**
  * Keeps the live snapshot fresh on every page (fast while listening), the device card
@@ -18,7 +18,7 @@ export function LiveSync() {
   const refreshDevice = useLive((s) => s.refreshDevice);
   const profile = useProfile((s) => s.active);
   const answers = useProfile((s) => (s.active ? s.fields[s.active] : undefined));
-  const files = useAnalysis((s) => s.files);
+  const files = useAddedFiles((s) => s.files);
 
   useEffect(() => {
     void refresh();
@@ -34,7 +34,7 @@ export function LiveSync() {
   }, [listening, refreshDevice]);
 
   // The emitter texts only change when a list is added or removed.
-  const emitters = JSON.stringify(filesForScan(files).emitters.map((file) => file.name));
+  const emitters = JSON.stringify(knownEmitters(files).map((file) => file.name));
   useEffect(() => {
     if (!listening) return; // POST /live/start sends the role itself
     void fetch("/api/pipeline/live/role", {

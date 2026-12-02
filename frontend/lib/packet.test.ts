@@ -1,8 +1,8 @@
-// Run with `npm test` (Node's test runner through tsx). No browser, network or Laya needed.
+// Run with `npm test` (Node's test runner through tsx). No browser or network needed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnalysisSummary } from "../hooks/use-analysis";
+import type { ReportSummary } from "./report-types";
 import {
   canonicalJson,
   openPacket,
@@ -23,13 +23,11 @@ const signal = (id: string, group: "needs_review" | "unknown" | "expected", kind
 });
 
 const summary = {
-  knowledge_name: "data-full.json",
-  data_name: "observations-site-demo.jsonl",
+  data_name: "Live: Saved recordings",
   observations: 3,
-  scene: { title: "Notre Dame campus", badge: "Demo mode: sample campus signals, not a live radio" },
   provenance: {
     site: { name: "Notre Dame campus (demo site)", latitude: 41.703, longitude: -86.239 },
-    versions: { band_table: "bands.csv sha256:aaa", site_profile: "site.json sha256:bbb", model: "laya-rf-modes" },
+    versions: { band_table: "bands.csv sha256:aaa", site_profile: "site.json sha256:bbb", model: "signal-classifier" },
   },
   site_report: {
     site: "Notre Dame campus (demo site)",
@@ -45,7 +43,7 @@ const summary = {
     signals: [signal("0", "expected", "Wi-Fi & Bluetooth"), signal("1", "unknown", "Drones"), signal("2", "needs_review", "Drones")],
     questions: [],
   },
-} as unknown as AnalysisSummary;
+} as unknown as ReportSummary;
 
 const when = new Date(2026, 10, 12, 9, 5);
 
@@ -54,8 +52,8 @@ test("a packet holds the site, the demo badge, versions and every signal, closer
   assert.equal(body.packet_version, "0.1");
   assert.equal(body.created_at, when.toISOString());
   assert.deepEqual(body.site, { name: "Notre Dame campus (demo site)", latitude: 41.703, longitude: -86.239 });
-  assert.match(body.data_source, /^Demo mode/);
-  assert.deepEqual(body.versions, { band_table: "bands.csv sha256:aaa", site_profile: "site.json sha256:bbb", model: "laya-rf-modes" });
+  assert.equal(body.data_source, "Live: Saved recordings");
+  assert.deepEqual(body.versions, { band_table: "bands.csv sha256:aaa", site_profile: "site.json sha256:bbb", model: "signal-classifier" });
   assert.deepEqual(body.verdict, { code: "review", headline: "1 signal needs a closer look" });
   assert.deepEqual(body.signals.map((item) => item.group), ["needs_review", "unknown", "expected"]);
   assert.deepEqual(Object.keys(body.signals[0]).sort(), ["check_next", "group", "id", "kind", "protected", "reason", "title"]);
@@ -75,7 +73,7 @@ test("a packet records the sensor location, its source, and GPS interference", (
 });
 
 test("without recorded coordinates the location still names the site", () => {
-  const bare = { ...summary, provenance: null } as AnalysisSummary;
+  const bare = { ...summary, provenance: null } as ReportSummary;
   assert.deepEqual(packetBody(bare, when).location, {
     name: "Notre Dame campus (demo site)",
     source: "site_profile",
@@ -201,7 +199,7 @@ const risk = {
 const withRisk = {
   ...summary,
   site_report: { ...summary.site_report, risk },
-} as unknown as AnalysisSummary;
+} as unknown as ReportSummary;
 
 test("a packet starts with the risk-ordered summary, then the findings and the scan log", async () => {
   const body = packetBody(withRisk, when);

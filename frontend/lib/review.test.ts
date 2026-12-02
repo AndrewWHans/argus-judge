@@ -1,4 +1,4 @@
-// Run with `npm test` (Node's test runner through tsx). No browser, network or Laya needed.
+// Run with `npm test` (Node's test runner through tsx). No browser or network needed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
