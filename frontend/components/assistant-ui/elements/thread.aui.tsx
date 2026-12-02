@@ -384,6 +384,7 @@ const ThreadWelcome: FC = () => {
   const scanning = useAnalysis((s) => s.scanning);
   const showResult = useAnalysis((s) => s.showResult);
   const showLastResult = useAnalysis((s) => s.showLastResult);
+  const replay = useAnalysis((s) => s.replay);
   const { t } = useT();
   const opened = usePacketView((s) => s.opened);
   const closePacket = usePacketView((s) => s.close);
@@ -437,6 +438,7 @@ const ThreadWelcome: FC = () => {
           location={locationFromSummary(summary)}
           actions={<PacketExport summary={summary} />}
           reviewable
+          onReplay={() => void replay()}
         />
         <p className="text-muted-foreground mt-5 text-sm">
           {t("report.ask", { n: summary.observations })}

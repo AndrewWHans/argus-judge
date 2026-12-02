@@ -252,7 +252,11 @@ const CardPart: FC<{ field: CardField; card: Card }> = ({ field, card }) => {
 };
 
 /** What to do about one flagged signal: steps, contacts and a report to copy. */
-export const ReviewCard: FC<{ signalId: string; id?: string }> = ({ signalId, id }) => {
+export const ReviewCard: FC<{ signalId: string; id?: string; fields?: readonly CardField[] }> = ({
+  signalId,
+  id,
+  fields,
+}) => {
   const { t } = useT();
   const state = useReviewCard(signalId);
 
@@ -271,11 +275,15 @@ export const ReviewCard: FC<{ signalId: string; id?: string }> = ({ signalId, id
       </p>
     );
   }
-  return <ReviewCardView card={state.card} id={id} />;
+  return <ReviewCardView card={state.card} id={id} fields={fields} />;
 };
 
 /** A review card already in hand (the scan page's pipeline view gets it with the scene). */
-export const ReviewCardView: FC<{ card: Card; id?: string }> = ({ card, id }) => {
+export const ReviewCardView: FC<{ card: Card; id?: string; fields?: readonly CardField[] }> = ({
+  card,
+  id,
+  fields,
+}) => {
   const { t, language } = useT();
   return (
     <article
@@ -286,7 +294,7 @@ export const ReviewCardView: FC<{ card: Card; id?: string }> = ({ card, id }) =>
         URGENCY_STYLE[card.urgency.level].edge,
       )}
     >
-      {card.card_order.map((field) => (
+      {card.card_order.filter((field) => !fields || fields.includes(field)).map((field) => (
         <CardPart key={field} field={field} card={card} />
       ))}
       {(language !== "en" || card.polished) && (

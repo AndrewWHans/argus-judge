@@ -4,7 +4,7 @@ import { create } from "zustand";
 
 import { currentProfile, siteAnswers } from "@/hooks/use-profile";
 import type { LayaRole } from "@/lib/laya-files";
-import { PIPELINE_TARGET_MS } from "@/lib/pipeline-trace";
+import type { RiskSummary } from "@/lib/risk";
 
 export type SiteGroup = "needs_review" | "unknown" | "expected";
 
@@ -32,6 +32,8 @@ export type SiteReport = {
   questions: string[];
   /** A scene's jamming assessment, when flagged: the verdict is then "Possible jamming". */
   jamming?: JammingAssessment;
+  /** The scan as risk levels (pipeline/risk.py): the report's order, counts and scan log. */
+  risk?: RiskSummary | null;
 };
 
 export type JammingAssessment = {
@@ -91,6 +93,11 @@ type AnalysisState = {
    * Laya service still holds an earlier result, and lasts only for this page session.
    */
   showResult: boolean;
+  /** How long the scan view stays up at least, from the scene's pace and log (components/scan-hero.tsx). */
+  scanMinMs: number;
+  setScanMinMs: (ms: number) => void;
+  /** Play the last scan's pipeline view again, without running Laya. */
+  replay: () => Promise<void>;
   /** The scene the Scan button plays, picked in Demo controls and remembered in this browser. */
   scene: SceneName;
   setScene: (scene: SceneName) => void;
@@ -109,10 +116,10 @@ type AnalysisState = {
 
 export const ANALYSIS_POLL_MS = 2000;
 /**
- * The pipeline view (components/pipeline-view.tsx) stays on screen at least this long: about
- * one pass of every signal through every stage, so a fast result never cuts it short.
+ * The scan view stays on screen at least this long until the scene says how long its replay
+ * takes (scanMinMs), so a fast result never cuts it short.
  */
-export const SCAN_MIN_MS = PIPELINE_TARGET_MS + 400;
+export const SCAN_MIN_MS = 18000;
 
 async function pullAnalysis(set: (partial: Partial<AnalysisState>) => void): Promise<boolean> {
   const res = await fetch("/api/pipeline/context").catch(() => null);
@@ -167,6 +174,14 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
   error: null,
   scanning: false,
   showResult: false,
+  scanMinMs: SCAN_MIN_MS,
+  setScanMinMs: (ms) => set({ scanMinMs: ms }),
+  replay: async () => {
+    if (get().running || get().scanning || !get().summary) return;
+    set({ scanning: true, showResult: false });
+    await new Promise((resolve) => setTimeout(resolve, get().scanMinMs));
+    set({ scanning: false, showResult: true });
+  },
   scene: "campus",
   setScene: (scene) => {
     set({ scene });
@@ -201,7 +216,7 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
     const started = Date.now();
     set({ scanning: true, showResult: false });
     const ok = await submit("scan", async () => ({ scene }));
-    const left = SCAN_MIN_MS - (Date.now() - started);
+    const left = get().scanMinMs - (Date.now() - started);
     if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
     set({ scanning: false, showResult: ok });
     return ok;

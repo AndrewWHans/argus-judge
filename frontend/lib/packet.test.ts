@@ -165,3 +165,60 @@ test("the report card rebuilt from a packet groups kinds worst first", async () 
   ]);
   assert.equal(report.flagged.length, 2);
 });
+
+const risk = {
+  levels: [
+    { level: "urgent", count: 1 },
+    { level: "soon", count: 0 },
+    { level: "log", count: 1 },
+    { level: "normal", count: 1 },
+  ],
+  rows: {
+    urgent: [
+      {
+        review_id: "unexpected_drone_link",
+        level: "urgent",
+        title: "Possible drone link at 2.44 GHz",
+        line: "Argus sees a hopping signal at 2.44 GHz.",
+        first_step: "Tell your team leader now.",
+        signals: ["2"],
+        card_signal: "2",
+        priority: "unexpected_drone_link",
+      },
+    ],
+    soon: [],
+  },
+  log_group: { count: 1, signals: [{ id: "1", title: "Not on our map", kind: "Drones", frequency_hz: 5.95e9, range: null, line: "Unknown." }] },
+  normal: { count: 1, kinds: [{ kind: "Wi-Fi & Bluetooth", count: 1 }], signals: [] },
+  signals: [],
+  tiles: [],
+  steps: { detected: 3, named: 3, cards: 2 },
+  log: [
+    { key: "log.start", vars: { site: "Notre Dame campus (demo site)" }, signal: -1 },
+    { key: "log.done", vars: { act: 1, soon: 0, log: 1, normal: 1 }, signal: 3 },
+  ],
+};
+const withRisk = {
+  ...summary,
+  site_report: { ...summary.site_report, risk },
+} as unknown as AnalysisSummary;
+
+test("a packet starts with the risk-ordered summary, then the findings and the scan log", async () => {
+  const body = packetBody(withRisk, when);
+  assert.deepEqual(Object.keys(body).slice(0, 5), ["packet_version", "created_at", "summary", "findings", "scan_log"]);
+  assert.equal(body.summary?.headline, "1 signal needs action now");
+  assert.deepEqual(body.summary?.levels.map((entry) => entry.label), ["Act now", "Check soon", "Log it", "Normal here"]);
+  assert.deepEqual(body.summary?.act_now, [
+    { title: "Possible drone link at 2.44 GHz", line: "Argus sees a hopping signal at 2.44 GHz.", first_step: "Tell your team leader now." },
+  ]);
+  assert.equal(body.summary?.normal_here, "Normal here: Wi-Fi & Bluetooth.");
+  assert.equal(body.findings?.[0], "Act now: Possible drone link at 2.44 GHz. Argus sees a hopping signal at 2.44 GHz. First: Tell your team leader now.");
+  assert.deepEqual(body.scan_log, [
+    "Listening from 88 MHz to 6 GHz at Notre Dame campus (demo site).",
+    "Done: 1 act now, 0 check soon, 1 to log, 1 normal.",
+  ]);
+  // Opened at HQ, it shows the same risk report.
+  const opened = await openPacket(JSON.stringify(await sealPacket(body)));
+  assert.ok(opened.ok);
+  if (opened.ok) assert.deepEqual(reportFromPacket(opened.packet).risk, risk);
+});
