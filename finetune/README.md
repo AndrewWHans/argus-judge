@@ -283,6 +283,44 @@ The data is **one generator, one HackRF, one signal at a time, in a lab channel*
 - `spectral_peak_db` (in-band peak over mean) measures the shape of the spectrum, but for narrow signals it rises with SNR.
 - No recording from the demo room exists yet. Set the threshold during rehearsal (`documentation/live-demo-plan.md`, step 7).
 
+### Checking it on our own recordings
+
+Recordings from a real room have no labels: nobody controls what is on the air. Some
+signals can still be named reliably from where they sit and what they look like,
+because the spectrum is allocated by regulation. `pipeline/signal_rules.py` gives those
+**reference labels**, for validation only; the model is never replaced by them.
+
+| Rule class | Fires when |
+|---|---|
+| `fm_broadcast` | 88–108 MHz, 50–300 kHz wide, present across the whole capture |
+| `cellular` | a US downlink band (729–768, 1930–1995, 2110–2200 MHz), ≥ 1.4 MHz wide, flat spectrum, whole capture |
+| `wifi` | ≥ 15 MHz wide, centred on a Wi-Fi channel, flat spectrum |
+| `bluetooth` | BLE advertising: within 0.5 MHz of 2402/2426/2480 MHz, ≤ 2.5 MHz wide, pulses ≤ 0.5 ms |
+| `keyfob_ook` | 433 MHz band, ≤ 200 kHz wide, several pulses, duty < 0.8 |
+| `carrier` | on the radio's own spur list (`ui.live_cli --find-spurs`) |
+| `noise` | SNR < 3 dB |
+
+"Flat spectrum" (flatness ≥ 0.8, peak ≤ 5 dB above the in-band mean) is what OFDM looks
+like. Without it, the Wi-Fi rule fired on "wide" detections that were really
+Bluetooth packets and clicks merged in time by the detector; the audit pictures showed
+it. Everything else stays unlabelled and is not scored.
+
+```bash
+python -m finetune.validate_rules mod-classifier/captures/<folder> [more folders]
+mod-classifier/.venv-ui/bin/python -m finetune.validate_rules <folder> --audit 8   # + pictures (matplotlib)
+```
+
+It writes `<folder>/validation.jsonl` (one row per detection: measurements, rule label,
+model prediction) and prints coverage, accuracy per rule class, a confusion table,
+accuracy against the "unknown" threshold (with a suggestion; `meta.json` is not
+edited), the most confidently wrong cases, and what the model calls the unlabelled
+detections. **Look at the `--audit` pictures before trusting the numbers.**
+
+First result (9 minutes in a bedroom at night, 176 detections, 25% labelled): the
+model named 0 of 10 LTE downlink detections correctly (it calls them `wifi`, at
+0.96–1.00), 4 of 14 FM, 14 of 17 noise; no threshold makes it right 90% of the time.
+It needs room recordings in training, not a new threshold.
+
 ## Files
 
 | File | Purpose |

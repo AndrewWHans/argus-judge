@@ -100,7 +100,9 @@ cd mod-classifier
 
 - Default stops: FM 98 MHz (a quick antenna check: stations are always on),
   433.92 MHz, 915 MHz, a cellular downlink (2130 MHz), Wi-Fi channels 1, 6 and 11,
-  and 5 GHz Wi-Fi channels 36 (5180 MHz) and 157 (5785 MHz). Each is 0.1 s
+  5 GHz Wi-Fi channels 36 (5180 MHz) and 157 (5785 MHz), and the three Bluetooth LE
+  advertising channels (tuned to 2405, 2429 and 2477 MHz, 3 MHz off 2402/2426/2480 so
+  the radio's DC spike is not on them). Each is 0.1 s
   at 20 MS/s (the classifier's own rate, so no resampling).
 - The screen shows, per stop, a spectrum across the 20 MHz (blank = noise floor,
   full block = 40 dB above it), then the strongest bursts with their class,
@@ -114,10 +116,10 @@ cd mod-classifier
   - **Seen (last 5 passes)**: the classes named at each stop over the last passes,
     e.g. `wifi 4/5`. One 0.1 s look is noisy; a class seen in most passes (green)
     is the one to trust. "unknown" is not counted.
-  - **Band says**: a rule from the band and width alone ("Wi-Fi channel" for 15+ MHz
-    in a Wi-Fi band, "FM station", "cellular"), shown beside the model, never in
-    place of it. Real 20 MHz Wi-Fi is wider than what the model trained on, so the
-    rule is often the better answer there.
+  - **Rule says**: the reference label from `pipeline/signal_rules.py` (FM,
+    cellular, a full Wi-Fi channel, BLE advertising, 433 MHz pulses), shown beside
+    the model, never in place of it. The same rules score the model on saved
+    recordings (`finetune/validate_rules.py`, see `finetune/README.md`).
   - Bursts under 3 dB SNR are hidden (`--min-snr`), and so are the radio's own spurs
     once you have a spur list. The Bursts column says how many were hidden.
 - Spur list, once per radio: unplug the antenna and run
