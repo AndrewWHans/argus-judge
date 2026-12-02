@@ -115,6 +115,18 @@ const NAMES: Record<string, string> = {
   unknown: "Unknown",
 };
 
+/** One everyday line per class, for people who are not radio experts. */
+export const DESCRIPTIONS: Record<string, string> = {
+  fm_broadcast: "Radio stations playing music and talk.",
+  wifi: "Wireless internet from routers, phones and laptops.",
+  bluetooth: "Short-range links: headphones, watches, phones.",
+  cellular: "Mobile phone towers.",
+  keyfob_ook: "Car keys, doorbells and weather sensors.",
+  carrier: "A steady tone with no data.",
+  psk: "A digital data link.",
+  qam: "A digital data link.",
+};
+
 /** Plain name for a classifier label ("wifi" -> "Wi-Fi"). */
 export function signalName(label: string): string {
   return NAMES[label] ?? (label ? label : "Unknown");

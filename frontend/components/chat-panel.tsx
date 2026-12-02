@@ -23,16 +23,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }
 
-/** Open the chat and send it a question. */
+/** Send the chat a question, opening the panel (unless `open` is false: then a dot marks it unread). */
 export function useAsk() {
   const aui = useAui();
   const show = useChatPanel((s) => s.show);
+  const markUnread = useChatPanel((s) => s.markUnread);
   return useCallback(
-    (question: string) => {
-      show();
+    (question: string, open = true) => {
+      if (open) show();
+      else markUnread();
       aui.thread().append(question);
     },
-    [aui, show],
+    [aui, show, markUnread],
   );
 }
 

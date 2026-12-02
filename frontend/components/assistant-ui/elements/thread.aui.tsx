@@ -110,7 +110,7 @@ const ThreadWelcome: FC = () => (
     />
     <p className="text-2xl font-medium tracking-tight">Ask about what the radio hears</p>
     <p className="text-muted-foreground mt-2 text-sm">
-      Answers come only from what Argus has heard since you pressed Listen.
+      Argus will explain what it hears after the first sweep.
     </p>
   </div>
 );
