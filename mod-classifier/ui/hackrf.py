@@ -139,14 +139,19 @@ def to_ci8(iq: np.ndarray) -> bytes:
 
 
 def save_sigmf(rec: service.Recording, folder: Path, *, lna_db: int | None = None, vga_db: int | None = None,
-               amp: bool | None = None, when: datetime | None = None) -> Path:
-    """Write one recording as SigMF (ci8) and return the .sigmf-meta path."""
+               amp: bool | None = None, when: datetime | None = None, seconds: float | None = None,
+               label: str | None = None, session: str | None = None) -> Path:
+    """Write one recording as SigMF (ci8) and return the .sigmf-meta path.
+
+    `seconds` keeps only the start of the recording (for long unattended runs);
+    `label` (what was on the air, if known) and `session` go into the meta file."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     when = when or datetime.now(timezone.utc)
     base = folder / f"hackrf-{rec.center_frequency_hz / 1e6:.3f}MHz-{when:%Y%m%dT%H%M%S%f}"
     data, meta = base.with_name(base.name + ".sigmf-data"), base.with_name(base.name + ".sigmf-meta")
-    data.write_bytes(to_ci8(rec.iq))
+    iq = rec.iq if seconds is None else rec.iq[: max(service.WINDOW_SAMPLES, int(seconds * rec.sample_rate_hz))]
+    data.write_bytes(to_ci8(iq))
     settings = {key: value for key, value in (("lna_db", lna_db), ("vga_db", vga_db), ("amp", amp))
                 if value is not None}
     meta.write_text(json.dumps({
@@ -157,6 +162,8 @@ def save_sigmf(rec: service.Recording, folder: Path, *, lna_db: int | None = Non
             "core:hw": "HackRF One",
             "core:description": "Argus live capture (DC offset removed)",
             **({"argus:settings": settings} if settings else {}),
+            **({"argus:label": label} if label else {}),
+            **({"argus:session": session} if session else {}),
         },
         "captures": [{"core:sample_start": 0, "core:frequency": rec.center_frequency_hz,
                       "core:datetime": when.isoformat().replace("+00:00", "Z")}],

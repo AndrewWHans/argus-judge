@@ -217,3 +217,93 @@ def test_cli_uses_the_radiohound_classifier_by_default(tmp_path, capsys, monkeyp
     assert live_cli.main(["--replay", str(tmp_path / "saved"), "--once"]) == 0
     shown = capsys.readouterr().out
     assert "RadioHound classifier" in shown and "Class" in shown
+
+
+def burst(frequency_hz, bandwidth_hz=1e6, snr_db=20.0, cls=None, confidence=0.9):
+    row = {"center_frequency_hz": frequency_hz, "bandwidth_hz": bandwidth_hz, "snr_db": snr_db,
+           "start_s": 0.0, "end_s": 0.01}
+    if cls:
+        row.update({"class": cls, "confidence": confidence})
+    return row
+
+
+def stop_result(stop, bursts, classified=True):
+    return live.StopResult(stop, live.band_of(stop.frequency_hz), np.zeros(live.SPECTRUM_BINS), 0.0, bursts,
+                           len(bursts), classified, 0.1)
+
+
+WIFI6 = live.Stop("Wi-Fi ch 6", 2437e6)
+
+
+def test_history_counts_passes_and_forgets_old_ones():
+    history = live.History(passes=3)
+    for classes in (["wifi"], ["wifi", "bluetooth"], ["wifi", "unknown"], ["psk", "noise"]):
+        history.add(stop_result(WIFI6, [burst(2437e6, cls=c, confidence=0.8) for c in classes]))
+    seen = history.seen(WIFI6)  # the first pass has dropped out
+    assert [(s.name, s.passes, s.of) for s in seen] == [("wifi", 2, 3), ("bluetooth", 1, 3), ("psk", 1, 3)]
+    assert seen[0].confidence == pytest.approx(0.8)
+    assert history.seen(live.Stop("other", 98e6)) == []
+
+
+def test_history_counts_a_class_once_per_pass_with_its_best_confidence():
+    history = live.History()
+    history.add(stop_result(WIFI6, [burst(2430e6, cls="wifi", confidence=0.6),
+                                    burst(2440e6, cls="wifi", confidence=0.9)]))
+    (seen,) = history.seen(WIFI6)
+    assert (seen.passes, seen.confidence) == (1, pytest.approx(0.9))
+
+
+def test_tidy_hides_weak_bursts_and_spurs_and_adds_band_hints():
+    spurs = live.Spurs([{"frequency_hz": 2453.9e6, "bandwidth_hz": 20e3}])
+    result = stop_result(WIFI6, [burst(2437e6, 19e6), burst(2435e6, snr_db=0.7),
+                                 burst(2453.92e6, 30e3), burst(2453.92e6, 5e6)])
+    live.tidy(result, min_snr_db=3.0, spurs=spurs)
+    assert result.hidden == 2
+    assert [b["bandwidth_hz"] for b in result.bursts] == [19e6, 5e6]  # a wide signal on a spur stays
+    assert [b["band_hint"] for b in result.bursts] == ["Wi-Fi channel", ""]
+
+
+@pytest.mark.parametrize("frequency, width, hint", [
+    (2437e6, 18e6, "Wi-Fi channel"), (5180e6, 19e6, "Wi-Fi channel"), (2437e6, 2e6, ""),
+    (89.7e6, 150e3, "FM station"), (100e6, 17e6, ""), (2133e6, 5e6, "cellular"), (751e6, 10e6, "cellular"),
+    (433.92e6, 20e3, ""), (915e6, 18e6, ""),
+])
+def test_band_hint(frequency, width, hint):
+    assert live.band_hint({"center_frequency_hz": frequency, "bandwidth_hz": width}) == hint
+
+
+def test_find_spurs_keeps_narrow_detections_present_in_every_pass(tmp_path):
+    passes = [
+        [stop_result(WIFI6, [burst(2453.90e6, 20e3), burst(2420e6, 50e3), burst(2440e6, 5e6)], classified=False)],
+        [stop_result(WIFI6, [burst(2453.92e6, 25e3), burst(2440e6, 5e6)], classified=False)],
+        [stop_result(WIFI6, [burst(2453.91e6, 20e3), burst(2440e6, 5e6)], classified=False)],
+    ]
+    spurs = live.find_spurs(passes)
+    assert spurs.spurs == [{"frequency_hz": 2453900000, "bandwidth_hz": 20000}]
+    spurs.save(tmp_path / "spurs.json")
+    assert live.Spurs.load(tmp_path / "spurs.json").spurs == spurs.spurs
+
+
+def test_save_sigmf_keeps_the_start_and_writes_the_label(tmp_path):
+    rec = hackrf.capture(2437e6, seconds=0.05, runner=FakeRadio())
+    meta = hackrf.save_sigmf(rec, tmp_path, seconds=0.01, label="bluetooth-only", session="s1")
+    info = json.loads(meta.read_text())["global"]
+    assert info["argus:label"] == "bluetooth-only" and info["argus:session"] == "s1"
+    back = hackrf.load_sigmf(meta)
+    assert len(back.iq) == int(0.01 * FS)
+
+
+def test_saver_saves_every_nth_pass_and_stops_before_the_disk_fills(tmp_path, monkeypatch):
+    rec = hackrf.capture(2437e6, seconds=0.01, runner=FakeRadio())
+    saver = live_cli.Saver(tmp_path, every=2, seconds=0.005, label="classroom")
+    assert [saver.maybe_save(rec, n) for n in range(4)] == [True, False, True, False]
+    assert len(list(tmp_path.glob("*.sigmf-meta"))) == 2 and saver.bytes > 0
+    monkeypatch.setattr(saver, "free_bytes", lambda: 1e9)
+    assert not saver.maybe_save(rec, 4) and saver.stopped and "STOPPED" in saver.status()
+
+
+def test_cli_find_spurs_from_a_replay(tmp_path, capsys):
+    rec = hackrf.capture(2437e6, seconds=0.01, runner=FakeRadio())
+    hackrf.save_sigmf(rec, tmp_path / "saved")
+    assert live_cli.main(["--replay", str(tmp_path / "saved"), "--find-spurs", str(tmp_path / "spurs.json")]) == 0
+    assert "spurs" in json.loads((tmp_path / "spurs.json").read_text())

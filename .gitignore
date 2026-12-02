@@ -18,6 +18,8 @@ mod-classifier/runs/
 # and stay tracked. Add a new run the same way, on purpose.
 mod-classifier/.venv-ui/
 mod-classifier/ui/samples/
+# Live HackRF recordings and spur lists (ui/live_cli.py --save / --find-spurs)
+mod-classifier/captures/
 
 # RadioHound recordings: fetched with `python -m collect.dataset fetch`, not committed
 data/radiohound/
