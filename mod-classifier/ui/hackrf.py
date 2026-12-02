@@ -32,6 +32,7 @@ SECONDS = 0.1
 # The first few milliseconds after tuning hold the PLL and gain settling, not the air.
 SETTLE_SECONDS = 0.005
 LNA_DB, VGA_DB = 24, 20
+AMP_GAIN_DB = 11.0  # the RF amplifier, when on
 LNA_STEPS = range(0, 41, 8)  # 0, 8, ..., 40 dB
 VGA_STEPS = range(0, 63, 2)  # 0, 2, ..., 62 dB
 MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ = 1e6, 6e9
@@ -128,7 +129,14 @@ def capture(frequency_hz: float, *, sample_rate_hz: float = SAMPLE_RATE_HZ, seco
     if len(iq) < service.WINDOW_SAMPLES:
         raise HackRFError(f"The HackRF returned only {len(iq)} samples. Unplug it, plug it back in and try again.")
     name = f"hackrf {frequency_hz / 1e6:.3f} MHz"
-    return service.Recording(clean(iq), float(sample_rate_hz), float(frequency_hz), name, "ci8", False)
+    rec = service.Recording(clean(iq), float(sample_rate_hz), float(frequency_hz), name, "ci8", False)
+    rec.gain_db = receive_gain_db(lna_db, vga_db, amp)  # so signal levels do not depend on the gains
+    return rec
+
+
+def receive_gain_db(lna_db: float, vga_db: float, amp: bool) -> float:
+    """Total receive gain, removed from signal levels (`pipeline.signal_level`)."""
+    return float(lna_db) + float(vga_db) + (AMP_GAIN_DB if amp else 0.0)
 
 
 def to_ci8(iq: np.ndarray) -> bytes:
@@ -179,4 +187,6 @@ def load_sigmf(path: Path) -> service.Recording:
     meta, data = (path.with_name(base + suffix) for suffix in (".sigmf-meta", ".sigmf-data"))
     rec = service.read_upload({meta.name: meta.read_bytes(), data.name: data.read_bytes()}, None, None)
     rec.iq = clean(rec.iq)
+    settings = json.loads(meta.read_text()).get("global", {}).get("argus:settings") or {}
+    rec.gain_db = receive_gain_db(settings.get("lna_db", LNA_DB), settings.get("vga_db", VGA_DB), settings.get("amp", False))
     return rec

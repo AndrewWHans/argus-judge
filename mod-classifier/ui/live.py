@@ -30,6 +30,7 @@ from ui import hackrf, service  # first: service puts the repo root (for pipelin
 
 from mcls.contracts import band_of  # noqa: E402
 from pipeline.features import detect_bursts  # noqa: E402
+from pipeline import signal_level  # noqa: E402
 from pipeline.signal_rules import matches_spur, rule_label  # noqa: E402
 
 
@@ -60,6 +61,48 @@ PRESETS = (
 
 SPECTRUM_BINS = 64
 FFT_SIZE = 1024
+#: Rough distance: the 1 m reference levels you measured (`ui.live_cli --calibrate-proximity`).
+PROXIMITY_FILE = Path(__file__).resolve().parents[1] / "captures" / "proximity.json"
+#: Stops in these ranges are searched for Wi-Fi frames (2.4 GHz and 5 GHz Wi-Fi).
+WIFI_RANGES_HZ = ((2400e6, 2484e6), (5150e6, 5895e6))
+_references = {"mtime": None, "data": {}}
+
+
+def references() -> dict:
+    """The calibration file, re-read when it changes (a calibration in another terminal shows up live)."""
+    try:
+        mtime = PROXIMITY_FILE.stat().st_mtime
+    except OSError:
+        return {}
+    if mtime != _references["mtime"]:
+        _references.update(mtime=mtime, data=signal_level.load_references(PROXIMITY_FILE))
+    return _references["data"]
+
+
+def proximity_kind(burst: dict) -> str | None:
+    """Which 1 m reference a burst's distance is judged against: Bluetooth only (Wi-Fi is per frame)."""
+    return "bluetooth" if "bluetooth" in (burst.get("class"), burst.get("rule_class")) else None
+
+
+def add_level(burst: dict, rec, raw_burst: dict | None = None) -> None:
+    """`level_db`, `saturated` and, for Bluetooth with a calibration, a rough `distance`."""
+    level, saturated = signal_level.burst_level_db(rec.iq, rec.sample_rate_hz, rec.center_frequency_hz,
+                                                   raw_burst or burst, getattr(rec, "gain_db", 0.0))
+    burst["level_db"], burst["saturated"] = round(level, 1), saturated
+    kind = proximity_kind(burst)
+    burst["distance"] = signal_level.describe(level, references(), kind) if kind else ""
+
+
+def wifi_summary(rec) -> dict | None:
+    """Wi-Fi frames in a recording at a Wi-Fi stop: how many, the strongest level, a rough distance."""
+    if not any(low <= rec.center_frequency_hz <= high for low, high in WIFI_RANGES_HZ):
+        return None
+    frames = signal_level.wifi_frames(rec.iq, rec.sample_rate_hz, getattr(rec, "gain_db", 0.0))
+    if not frames:
+        return {"frames": 0, "strongest_db": None, "saturated": False, "distance": ""}
+    strongest = max(frame["level_db"] for frame in frames)
+    return {"frames": len(frames), "strongest_db": strongest, "saturated": any(f["saturated"] for f in frames),
+            "distance": signal_level.describe(strongest, references(), "wifi")}
 
 
 class Source(Protocol):
@@ -154,6 +197,7 @@ class RadioHoundClassifier:
             row["detail"] = ", ".join(notes)
             rule = rule_label(burst, features, capture_s, sample_rate_hz=rec.sample_rate_hz)
             row["rule_class"], row["rule"] = rule if rule else ("", "")
+            add_level(row, rec, burst)
             shown.append(row)
         return shown, len(found)
 
@@ -201,6 +245,7 @@ class StopResult:
     seconds: float  # wall time for recording + processing
     recording: service.Recording | None = None
     hidden: int = 0  # bursts left out by `tidy` (too weak, or a known spur)
+    wifi: dict | None = None  # Wi-Fi frames at a Wi-Fi stop (`wifi_summary`)
 
 
 def spectrum(iq: np.ndarray, bins: int = SPECTRUM_BINS) -> np.ndarray:
@@ -230,10 +275,12 @@ def process(stop: Stop, rec: service.Recording, classifier: Classifier | None = 
         if "rule_class" not in burst:
             rule = rule_label(burst, None, capture_s, sample_rate_hz=rec.sample_rate_hz)
             burst["rule_class"], burst["rule"] = rule if rule else ("", "")
+        if "level_db" not in burst:
+            add_level(burst, rec)
         burst.pop("spans", None)  # sample indices: not needed past this point
     levels = spectrum(rec.iq)
     return StopResult(stop, band_of(stop.frequency_hz), levels, float(levels.max()), bursts, found,
-                      classifier is not None, time.monotonic() - started, rec)
+                      classifier is not None, time.monotonic() - started, rec, wifi=wifi_summary(rec))
 
 
 def scan(stops: list[Stop], source: Source, classifier: Classifier | None = None,

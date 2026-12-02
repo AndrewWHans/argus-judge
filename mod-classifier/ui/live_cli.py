@@ -6,6 +6,8 @@
     ../.venv/bin/python -m ui.live_cli --freq 2.437G --save captures/
     ../.venv/bin/python -m ui.live_cli --replay captures/         # play saved recordings, no radio
     ../.venv/bin/python -m ui.live_cli --find-spurs captures/spurs.json   # once, antenna unplugged
+    ../.venv/bin/python -m ui.live_cli --calibrate-proximity bluetooth    # your phone 1 m from the antenna
+    ../.venv/bin/python -m ui.live_cli --track bluetooth                  # warmer/colder: walk toward the source
     ../.venv/bin/python -m ui.live_cli --save captures/day1 --save-every 2 --label classroom   # all-day recording
     .venv-ui/bin/python -m ui.live_cli --classifier mod          # the mod-classifier wave 5 models instead
 
@@ -32,6 +34,8 @@ from rich.text import Text
 
 from ui import hackrf, live
 
+from pipeline import signal_level  # noqa: E402  (live put the repo root on sys.path)
+
 from pipeline.ingest import hertz  # noqa: E402  (service put the repo root on sys.path)
 
 BLOCKS = " ▁▂▃▄▅▆▇█"
@@ -43,6 +47,14 @@ MAX_BURST_ROWS = 15
 # Width of every stops-table column except the spectrum and Seen, borders included.
 OTHER_COLUMNS = 84
 SEEN_WIDTH = 30
+CLOSEST_WIDTH = 28
+# --track / --calibrate-proximity: which stops each kind of signal is listened for on.
+WIFI_CHANNEL_STOPS_HZ = (2412e6, 2437e6, 2462e6, 5180e6, 5785e6)
+TRACK_STOPS = {
+    "bluetooth": lambda stop: stop.name.startswith("BLE adv"),
+    "wifi": lambda stop: stop.frequency_hz in WIFI_CHANNEL_STOPS_HZ,
+}
+CALIBRATION_PASSES = 5
 # Recording: seconds kept per saved stop (about a RadioHound recording), and the free space kept.
 SAVE_SECONDS = 0.03
 MIN_FREE_BYTES = 5e9
@@ -92,14 +104,109 @@ def seen_text(seen: list[live.Seen], limit: int = 2) -> Text:
     return text
 
 
+def level_text(level_db, distance: str = "", saturated: bool = False) -> Text:
+    if level_db is None:
+        return Text("")
+    text = Text(f"{level_db:.0f} dB")
+    if distance:
+        text.append(f" {distance}", style="bold")
+    if saturated:
+        text.append(" clipped", style="red")
+    return text
+
+
+def strongest(result: live.StopResult, kind: str) -> tuple[float, str, bool] | None:
+    """(level, distance, saturated) of the strongest source of this kind at a stop, or None."""
+    if kind == "wifi":
+        wifi = result.wifi or {}
+        if not wifi.get("frames"):
+            return None
+        return wifi["strongest_db"], wifi.get("distance", ""), wifi.get("saturated", False)
+    found = [b for b in result.bursts if live.proximity_kind(b) == kind and b.get("level_db") is not None]
+    if not found:
+        return None
+    best = max(found, key=lambda b: b["level_db"])
+    return best["level_db"], best.get("distance", ""), best.get("saturated", False)
+
+
+def closest_text(result: live.StopResult) -> Text:
+    """The strongest Bluetooth source and Wi-Fi frame at a stop, as a rough distance (or a level)."""
+    text = Text()
+    for kind, name in (("bluetooth", "BT"), ("wifi", "Wi-Fi")):
+        found = strongest(result, kind)
+        if found is None:
+            continue
+        if text:
+            text.append(" · ", style="dim")
+        level, distance, saturated = found
+        text.append(f"{name} ")
+        text.append(distance or f"{level:.0f} dB", style="bold" if distance else "")
+        if kind == "wifi":
+            text.append(f" ({result.wifi['frames']} frames)", style="dim")
+        if saturated:
+            text.append(" clipped", style="red")
+    return text
+
+
+class Meter:
+    """A warmer/colder bar for the strongest source of one kind, scaled to what this session has seen."""
+
+    def __init__(self, kind: str, width: int = 40):
+        self.kind, self.width = kind, width
+        self.low = self.high = None
+
+    def update(self, results) -> tuple[float, str, bool] | None:
+        found = [x for x in (strongest(r, self.kind) for r in results) if x is not None]
+        if not found:
+            return None
+        best = max(found, key=lambda x: x[0])
+        self.low = best[0] if self.low is None else min(self.low, best[0])
+        self.high = best[0] if self.high is None else max(self.high, best[0])
+        return best
+
+    def render(self, best) -> str:
+        name = "Bluetooth" if self.kind == "bluetooth" else "Wi-Fi"
+        if best is None:
+            return f"Strongest {name}: nothing heard this pass"
+        level, distance, saturated = best
+        span = max((self.high or level) - (self.low or level), 10.0)
+        filled = round(self.width * (level - (self.high - span)) / span) if self.high is not None else 0
+        bar = "█" * max(0, min(self.width, filled)) + "░" * (self.width - max(0, min(self.width, filled)))
+        return (f"Strongest {name}: {level:.0f} dB {distance or '(not calibrated: --calibrate-proximity ' + self.kind + ')'}"
+                f"{' clipped: lower --lna' if saturated else ''}\n[{bar}]  warmer -> longer bar")
+
+
+def calibrate_proximity(kind: str, stops, source, classifier, console: Console) -> int:
+    """Store the 1 m reference: the median, over a few passes, of the strongest source of this kind."""
+    device = "your phone with Bluetooth on (playing to a speaker, or a BLE app)" if kind == "bluetooth" \
+        else "your laptop or phone with Wi-Fi busy (a download or a video)"
+    if sys.stdin.isatty():
+        console.input(f"Hold [bold]{device}[/bold] 1 m from the antenna, then press Enter... ")
+    levels = []
+    with console.status(f"Measuring {kind} at 1 m..."):
+        for _ in range(CALIBRATION_PASSES):
+            best = Meter(kind).update(live.scan(stops, source, classifier))
+            if best is not None:
+                levels.append(best[0])
+    if not levels:
+        console.print(f"[red]No {kind} source was heard. Check that it is on and close, then try again.[/red]")
+        return 1
+    reference = float(np.median(levels))
+    signal_level.save_reference(live.PROXIMITY_FILE, kind, reference, len(levels))
+    console.print(f"{kind} at 1 m: {reference:.1f} dB (median of {len(levels)} passes: "
+                  f"{', '.join(f'{x:.0f}' for x in levels)}). Saved to {live.PROXIMITY_FILE}.")
+    return 0
+
+
 def stops_table(stops: list[live.Stop], results: dict[live.Stop, live.StopResult], history: live.History | None = None,
                 width: int = 160) -> Table:
-    columns = max(16, width - OTHER_COLUMNS - (SEEN_WIDTH if history else 0))
+    columns = max(16, width - OTHER_COLUMNS - CLOSEST_WIDTH - (SEEN_WIDTH if history else 0))
     table = Table(expand=True, title="What each frequency looks like (20 MHz wide, centre in the middle)")
     headers = [("Stop", "left"), ("Centre", "right"), ("Band", "left"), ("Spectrum (dB above floor)", "left"),
                ("Peak", "right"), ("Bursts", "right")]
     if history:
         headers.append((f"Seen (last {history.passes} passes)", "left"))
+    headers.append(("Closest (rough)", "left"))
     for name, justify in headers:
         table.add_column(name, justify=justify, no_wrap=True)
     for stop in stops:
@@ -115,6 +222,7 @@ def stops_table(stops: list[live.Stop], results: dict[live.Stop, live.StopResult
                      Text(sparkline(result.spectrum_db, columns), style=colour), f"{result.peak_db:.0f} dB", count]
         if history:
             cells.append(seen_text(history.seen(stop)))
+        cells.append(closest_text(result) if result is not None else "")
         table.add_row(*cells)
     return table
 
@@ -130,6 +238,7 @@ def bursts_table(results: dict[live.Stop, live.StopResult]) -> Table:
         for name in ("Class", "Conf.", "Detail"):
             table.add_column(name, justify="right" if name == "Conf." else "left")
     table.add_column("Rule says (reference, not the model)")
+    table.add_column("Level", justify="right")
     for burst in rows[:MAX_BURST_ROWS]:
         cells = [megahertz(burst["center_frequency_hz"]), bandwidth(burst["bandwidth_hz"]), f"{burst['snr_db']:.1f} dB",
                  duration(burst), burst.get("band", "")]
@@ -138,6 +247,7 @@ def bursts_table(results: dict[live.Stop, live.StopResult]) -> Table:
             cells += [Text(label, style="yellow" if label == "unknown" else "bold"),
                       f"{burst.get('confidence', 0):.0%}", Text(burst.get("detail", ""), style="dim")]
         cells.append(Text(burst.get("rule_class", ""), style="cyan"))
+        cells.append(level_text(burst.get("level_db"), burst.get("distance", ""), burst.get("saturated", False)))
         table.add_row(*cells)
     if not rows:
         table.add_row(Text("No burst rose above the noise floor.", style="dim"))
@@ -158,6 +268,9 @@ def json_rows(result: live.StopResult, when: str, label: str | None = None) -> l
         if label:
             row["session_label"] = label
         out.append(row)
+    if result.wifi:
+        out.append({"kind": "wifi_frames", **result.wifi, "time": when, "stop": result.stop.name,
+                    "tuned_hz": result.stop.frequency_hz, **({"session_label": label} if label else {})})
     return out
 
 
@@ -224,6 +337,11 @@ def parser() -> argparse.ArgumentParser:
                    "(default %(default)s; 0 keeps the whole recording)")
     p.add_argument("--label", help="what is on the air, if you know (e.g. bluetooth-only, classroom); written into "
                    "saved files and JSON rows")
+    p.add_argument("--track", choices=sorted(TRACK_STOPS), help="listen only for this kind of signal and show a "
+                   "warmer/colder bar for its strongest source (walk around with the laptop)")
+    p.add_argument("--calibrate-proximity", choices=sorted(TRACK_STOPS), metavar="KIND",
+                   help="bluetooth or wifi: with your own device 1 m from the antenna, store its level as the 1 m "
+                   "reference for rough distances, then exit")
     p.add_argument("--replay", type=Path, help="play recordings saved with --save instead of using the radio")
     p.add_argument("--json", type=Path, help="append every shown burst to this JSONL file")
     return p
@@ -267,6 +385,9 @@ def main(argv: list[str] | None = None) -> int:
             source = live.HackRFSource(args.lna, args.vga, args.amp, args.seconds)
             radio = (f"HackRF {board.serial[-8:]} (firmware {board.firmware}), LNA {args.lna} dB, VGA {args.vga} dB, "
                      f"amp {'ON' if args.amp else 'off'}, {args.seconds:g} s per stop")
+        kind = args.track or args.calibrate_proximity
+        if kind and not args.freq:
+            stops = [stop for stop in stops if TRACK_STOPS[kind](stop)] or stops
         if args.find_spurs:
             return find_spurs(stops, source, args.find_spurs, console)
     except hackrf.HackRFError as exc:
@@ -291,6 +412,9 @@ def main(argv: list[str] | None = None) -> int:
             console.print(f"[red]{exc}[/red]")
             return 1
 
+    if args.calibrate_proximity:
+        return calibrate_proximity(args.calibrate_proximity, stops, source, classifier, console)
+
     saver = None
     if args.save and not args.replay:
         saver = Saver(args.save, every=args.save_every, seconds=args.save_seconds or None, label=args.label,
@@ -299,6 +423,8 @@ def main(argv: list[str] | None = None) -> int:
     results: dict[live.Stop, live.StopResult] = {}
     history = live.History(args.history)
     passes, last_pass_s = 0, None
+    meter = Meter(args.track) if args.track else None
+    meter_line = {"text": ""}
 
     def header() -> str:
         timing = f", last pass {last_pass_s:.1f} s" if last_pass_s else ""
@@ -308,12 +434,16 @@ def main(argv: list[str] | None = None) -> int:
         lines = [radio, f"Pass {passes + 1}{timing} · {mode} · {hiding} · Ctrl+C to stop"]
         if saver:
             lines.append(saver.status() + (f" · label: {args.label}" if args.label else ""))
+        if meter_line["text"]:
+            lines.append(meter_line["text"])
         return "\n".join(lines)
 
     def record(result: live.StopResult, display: Live | None) -> None:
         live.tidy(result, args.min_snr, spurs)
         results[result.stop] = result
         history.add(result)
+        if meter is not None:
+            meter_line["text"] = meter.render(meter.update(results.values()))
         when = datetime.now(timezone.utc).isoformat()
         if saver and result.recording is not None:
             saver.maybe_save(result.recording, passes)

@@ -320,3 +320,77 @@ def test_cli_find_spurs_from_a_replay(tmp_path, capsys):
     hackrf.save_sigmf(rec, tmp_path / "saved")
     assert live_cli.main(["--replay", str(tmp_path / "saved"), "--find-spurs", str(tmp_path / "spurs.json")]) == 0
     assert "spurs" in json.loads((tmp_path / "spurs.json").read_text())
+
+
+def wifi_frames_iq(samples: int, seed: int = 4) -> np.ndarray:
+    """Noise and three 18 MHz-wide frames (Wi-Fi-like), 300 µs each."""
+    rng = np.random.default_rng(seed)
+    iq = air(samples, seed=seed).astype(np.complex128)
+    wide = np.fft.fft(rng.standard_normal(samples) + 1j * rng.standard_normal(samples))
+    wide[np.abs(np.fft.fftfreq(samples, 1 / FS)) > 9e6] = 0
+    wide = np.fft.ifft(wide)
+    for start_s in (0.002, 0.008, 0.014):
+        a = int(start_s * FS)
+        iq[a : a + int(300e-6 * FS)] += 0.2 * wide[a : a + int(300e-6 * FS)] / np.std(wide)
+    return iq.astype(np.complex64)
+
+
+def test_recordings_carry_the_receive_gain(tmp_path):
+    rec = hackrf.capture(2437e6, seconds=0.01, lna_db=16, vga_db=30, amp=True, runner=FakeRadio())
+    assert rec.gain_db == 16 + 30 + 11
+    meta = hackrf.save_sigmf(rec, tmp_path, lna_db=16, vga_db=30, amp=True)
+    assert hackrf.load_sigmf(meta).gain_db == 57
+
+
+def test_wifi_stops_count_frames_and_give_a_distance_once_calibrated(tmp_path, monkeypatch):
+    monkeypatch.setattr(live, "PROXIMITY_FILE", tmp_path / "proximity.json")
+    samples = int(0.02 * FS)
+    rec = hackrf.capture(2437e6, seconds=0.02, runner=FakeRadio(np.concatenate([air(SETTLE, seed=1), wifi_frames_iq(samples)])))
+    result = live.process(WIFI6, rec, None)
+    assert result.wifi["frames"] == 3 and result.wifi["distance"] == ""  # not calibrated: level only
+    live.signal_level.save_reference(live.PROXIMITY_FILE, "wifi", result.wifi["strongest_db"], samples=1)
+    again = live.process(WIFI6, rec, None)
+    assert again.wifi["distance"] == "~1-3 m"  # the same level as the 1 m reference
+    assert live.process(live.Stop("FM radio", 98e6), hackrf.capture(98e6, seconds=0.01, runner=FakeRadio()), None).wifi is None
+
+
+def test_bluetooth_rows_get_a_level_and_a_distance(tmp_path, monkeypatch):
+    monkeypatch.setattr(live, "PROXIMITY_FILE", tmp_path / "proximity.json")
+    live.signal_level.save_reference(live.PROXIMITY_FILE, "bluetooth", -60.0, samples=1)
+    rec = hackrf.capture(2429e6, seconds=0.01, runner=FakeRadio())
+    burst = {"center_frequency_hz": 2426e6, "bandwidth_hz": 1e6, "spans": [(1000, 5000)], "class": "bluetooth"}
+    live.add_level(burst, rec)
+    assert isinstance(burst["level_db"], float) and burst["saturated"] is False
+    assert burst["distance"].startswith("~")
+    other = {"center_frequency_hz": 2430e6, "bandwidth_hz": 1e6, "spans": [(1000, 5000)], "class": "psk"}
+    live.add_level(other, rec)
+    assert other["distance"] == ""  # only Bluetooth is judged against a Bluetooth reference
+
+
+def test_track_listens_only_on_the_stops_for_that_signal():
+    assert [s.name for s in live.PRESETS if live_cli.TRACK_STOPS["bluetooth"](s)] == \
+        ["BLE adv ch 37", "BLE adv ch 38", "BLE adv ch 39"]
+    assert [s.frequency_hz for s in live.PRESETS if live_cli.TRACK_STOPS["wifi"](s)] == \
+        [2412e6, 2437e6, 2462e6, 5180e6, 5785e6]
+
+
+def test_meter_scales_to_what_it_has_seen():
+    meter = live_cli.Meter("wifi", width=10)
+    weak = stop_result(WIFI6, [])
+    weak.wifi = {"frames": 2, "strongest_db": -80.0, "distance": "", "saturated": False}
+    strong = stop_result(WIFI6, [])
+    strong.wifi = {"frames": 5, "strongest_db": -60.0, "distance": "~1-3 m", "saturated": False}
+    meter.update([weak])
+    best = meter.update([strong])
+    assert best == (-60.0, "~1-3 m", False) and "██████████" in meter.render(best)
+    assert "nothing heard" in meter.render(None)
+
+
+def test_calibrate_proximity_from_a_replay(tmp_path, monkeypatch):
+    monkeypatch.setattr(live, "PROXIMITY_FILE", tmp_path / "proximity.json")
+    samples = int(0.02 * FS)
+    rec = hackrf.capture(2437e6, seconds=0.02, runner=FakeRadio(np.concatenate([air(SETTLE, seed=1), wifi_frames_iq(samples)])))
+    hackrf.save_sigmf(rec, tmp_path / "saved")
+    assert live_cli.main(["--replay", str(tmp_path / "saved"), "--no-classify", "--calibrate-proximity", "wifi"]) == 0
+    reference = live.signal_level.load_references(live.PROXIMITY_FILE)["wifi"]
+    assert reference["samples"] == live_cli.CALIBRATION_PASSES and reference["db_at_1m"] < 0
