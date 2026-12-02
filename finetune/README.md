@@ -294,7 +294,7 @@ because the spectrum is allocated by regulation. `pipeline/signal_rules.py` give
 |---|---|
 | `fm_broadcast` | 88–108 MHz, 50–300 kHz wide, present across the whole capture |
 | `cellular` | a US downlink band (729–768, 1930–1995, 2110–2200 MHz), ≥ 1.4 MHz wide, flat spectrum, whole capture |
-| `wifi` | ≥ 15 MHz wide, centred on a Wi-Fi channel, flat spectrum |
+| `wifi` | **off for now** (`WIFI_RULE_ENABLED`): ≥ 15 MHz wide, centred on a Wi-Fi channel, flat spectrum. On the overnight recording it fired on the window's noise floor (noise is flat too), never on a clear Wi-Fi frame |
 | `bluetooth` | BLE advertising: within 0.5 MHz of 2402/2426/2480 MHz, ≤ 2.5 MHz wide, pulses ≤ 0.5 ms |
 | `keyfob_ook` | 433 MHz band, ≤ 200 kHz wide, several pulses, duty < 0.8 |
 | `carrier` | on the radio's own spur list (`ui.live_cli --find-spurs`) |
@@ -316,10 +316,20 @@ accuracy against the "unknown" threshold (with a suggestion; `meta.json` is not
 edited), the most confidently wrong cases, and what the model calls the unlabelled
 detections. **Look at the `--audit` pictures before trusting the numbers.**
 
-First result (9 minutes in a bedroom at night, 176 detections, 25% labelled): the
-model named 0 of 10 LTE downlink detections correctly (it calls them `wifi`, at
-0.96–1.00), 4 of 14 FM, 14 of 17 noise; no threshold makes it right 90% of the time.
-It needs room recordings in training, not a new threshold.
+Bedroom, overnight 2026-12-02 (9.5 h, 4,872 recordings, 6,789 detections, 33% labelled;
+audit pictures checked):
+
+| Rule class | n | Model guess right | Right when it answers |
+|---|---|---|---|
+| bluetooth (BLE advertising) | 539 | 89% | 97% |
+| fm_broadcast | 448 | 73% (else mostly `bluetooth`) | 75% |
+| cellular (LTE downlink) | 43 | 21% (mostly `wifi`, at 0.99–1.00) | 12% |
+| noise (SNR < 3 dB) | 1,231 | 45% | 74% |
+
+On the detections the live screen shows (SNR ≥ 3 dB), accuracy is 80–88% at every
+threshold from 0.3 to 0.9: the remaining errors are confident (LTE as `wifi`, FM as
+`bluetooth`), so the threshold cannot remove them. That needs room recordings in
+training.
 
 ## Files
 

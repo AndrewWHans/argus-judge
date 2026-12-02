@@ -38,6 +38,12 @@ CELLULAR_DOWNLINKS_HZ = ((729e6, 768e6), (1930e6, 1995e6), (2110e6, 2200e6))
 # envelope (duty 0.2-0.5 in our room) but is present across the whole capture.
 CELLULAR_MIN_WIDTH_HZ = 1.4e6
 
+# Wi-Fi rule: OFF. On the 2026-12-02 overnight recording (57 detections) the audit pictures
+# showed no clear Wi-Fi frame: the "wide, flat" detections were mostly the window's noise
+# floor (noise is flat too) with a few BLE packets. Turn it back on only after it labels
+# real frames correctly on a busier recording (a classroom).
+WIFI_RULE_ENABLED = False
+
 # Wi-Fi: a full 20 MHz channel fills at least 15 MHz of the HackRF's view (its filter
 # trims the edges), with a flat (OFDM) spectrum. Centred on a channel, so a neighbouring
 # channel seen at the edge of the window is not labelled.
@@ -120,8 +126,8 @@ def rule_label(burst: dict, features: dict | None = None, capture_s: float | Non
             and _span_share(burst, capture_s) >= ALWAYS_ON_SHARE and _ofdm_like(features):
         return "cellular", "cellular downlink band, flat, whole capture"
 
-    if width >= WIFI_MIN_WIDTH_HZ and any(abs(frequency - c) <= WIFI_CENTRE_TOLERANCE_HZ for c in WIFI_CHANNELS_HZ) \
-            and _ofdm_like(features):
+    if WIFI_RULE_ENABLED and width >= WIFI_MIN_WIDTH_HZ \
+            and any(abs(frequency - c) <= WIFI_CENTRE_TOLERANCE_HZ for c in WIFI_CHANNELS_HZ) and _ofdm_like(features):
         return "wifi", "full wi-fi channel, flat"
 
     if width <= BLE_MAX_WIDTH_HZ and any(abs(frequency - c) <= BLE_CENTRE_TOLERANCE_HZ for c in BLE_ADVERTISING_HZ):

@@ -48,7 +48,10 @@ def test_read_sigmf_round_trip(tmp_path):
 
 
 @pytest.mark.skipif(not MODEL.is_file(), reason="models/signal-classifier is not in this checkout")
-def test_label_file_gives_a_rule_label_and_a_model_prediction(tmp_path):
+def test_label_file_gives_a_rule_label_and_a_model_prediction(tmp_path, monkeypatch):
+    import pipeline.signal_rules
+
+    monkeypatch.setattr(pipeline.signal_rules, "WIFI_RULE_ENABLED", True)  # off in use; the plumbing is tested here
     meta = write_ci8(tmp_path, wifi_like(int(0.03 * FS)), 2437e6)
     vr._init(None, None)
     rows = vr.label_file(meta)

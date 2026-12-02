@@ -4,6 +4,7 @@ import math
 
 import pytest
 
+import pipeline.signal_rules as signal_rules
 from pipeline.signal_rules import matches_spur, rule_label
 
 CAPTURE_S = 0.03
@@ -25,6 +26,17 @@ PEAKY = {"spectral_flatness": 0.3, "spectral_peak_db": 15.0, "log_pulse_s": -3.0
 def label(b, features=None, spurs=None):
     found = rule_label(b, features, CAPTURE_S, spurs)
     return found[0] if found else None
+
+
+@pytest.fixture(autouse=True)
+def wifi_rule_on(monkeypatch):
+    """The Wi-Fi rule is off in use until it is checked on real frames; its logic is still tested."""
+    monkeypatch.setattr(signal_rules, "WIFI_RULE_ENABLED", True)
+
+
+def test_the_wifi_rule_is_off_by_default(monkeypatch):
+    monkeypatch.setattr(signal_rules, "WIFI_RULE_ENABLED", False)
+    assert label(burst(2437e6, 18e6), FLAT) is None
 
 
 @pytest.mark.parametrize("b, features, expected", [
