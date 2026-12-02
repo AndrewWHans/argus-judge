@@ -25,6 +25,33 @@ python -m pipeline.lookup data/observations-site-demo.jsonl
 | `remote_id.json` | Where drones broadcast Remote ID, and what each message carries | [Open Drone ID](https://github.com/opendroneid) (`opendroneid.h`), ASTM F3411 |
 | `site.json` | The demo site: Notre Dame campus, its expected bands, restricted list and nearby features | Hand-written. Fill `nearby` from OpenStreetMap with `python -m context_sources.osm_site` |
 | `site_example_overseas.json` | Illustration of swapping the frequency list for another area. Not real allocations | Hand-written |
+| `site_power_plant.json` | A critical-infrastructure site, for the military "Critical infrastructure" site type: the plant's own 5 GHz Wi-Fi, 433 MHz and 902-928 MHz sensors, phone networks and FM radio; no 2.4 GHz Wi-Fi, Bluetooth, aircraft or radar. Example values | Built from `site.json` with the bands of Andrew's judge example `site_power_plant.toml` (branch `AndrewWHans-judge-architecture`). Hand-written |
+| `user_profiles.json` | The two roles on the sign-in page (military site survey, commercial ship): their setup questions, who to call in order, sea-area contacts, and extra bands a ship expects. Also the contact directory (NAVCEN, UKMTO, NATO Shipping Centre) with sources | Hand-written, verified 2026-12-01 |
+| `bands_maritime.csv` | 7 bands a ship hears that a land site's table leaves out: marine VHF, AIS, distress beacons (406 MHz), Inmarsat, Iridium, ship S-band radar. Same columns as `bands.csv`; loaded only for the commercial ship role | ITU Radio Regulations, ITU-R M.1371, COSPAS-SARSAT. Edited by hand |
+| `review_playbook.json` | What to do about a flagged signal: one review per situation (possible jamming, GPS, drone, distress beacon, AIS, safety band, unknown, not sure, checks disagree), each with urgency, steps per role, what not to do, why it matters and what to report, plus the rules the chat model follows when it rewords a card | Hand-written, verified 2026-12-01. [PLAYBOOK.md](PLAYBOOK.md) is the same content to read |
+| `PLAYBOOK.md` | `review_playbook.json` and `user_profiles.json` as one readable page | Kept in step with the two JSON files by hand |
+
+## What the sign-in answers change
+
+`site_files` and `site_for` in [pipeline/lookup.py](../../pipeline/lookup.py):
+
+| Answer | Effect |
+|---|---|
+| Military **Site type** | Critical infrastructure uses `site_power_plant.json`; base perimeter, forward operating site and training area use `site.json` (or `ARGUS_SITE`) |
+| Military **Region**, ship **Sea area** | United States and US waters use the US table, as `site.json` does. Any other answer swaps in `site_example_overseas.json`: its expected bands, kept only where this kind of site uses them, plus bands only that region has (868 MHz devices), and its restricted list. The demo coordinates are dropped, since they are in the US |
+| Region in Europe, Middle East, Red Sea / Gulf, Mediterranean, Black Sea or Baltic | "Signal in the GPS band" is **Act now** (`raise_in_regions` in `review_playbook.json`, which can only raise an urgency). It is already Act now everywhere in the playbook, so today this changes nothing on screen |
+| Phones, flag | Contacts on the review cards (see below) |
+| Ship name, flag, "Where are you?", site type | The report copied from a review card |
+
+Each setup field's `hint` in `user_profiles.json` says this in one line under the field.
+
+## Review cards
+
+When a signal needs a closer look or is unknown, [pipeline/review.py](../../pipeline/review.py) picks its review from `review_playbook.json`, most urgent first: a flagged jamming assessment or a wide, unexplained signal in a band the site relies on is **possible jamming**; then the GPS band, a distress beacon, a drone link, odd AIS activity, a safety band, checks that disagree, a classifier that is not sure (a real model result only, not a band-based sample), and otherwise **unknown signal**. The card is filled in for the signed-in role: its steps, and contacts in order (the role's own, then the ship's sea area, then NAVCEN for a US-flag ship). A phone left blank at sign-in shows "not set up yet". It is plain rules, so the same signal and role always give the same card. A signal on the site's restricted list gets the unknown-signal card for now: the playbook has no review for it yet.
+
+Try it without Laya or Ollama: `python -m pipeline.review data/scenes/drone.jsonl commercial_ship`.
+
+Each signal's level on the report is its card's urgency: **Act now**, **Check soon** or **Log it**, or **Normal here** when it is expected. [pipeline/risk.py](../../pipeline/risk.py) groups signals with the same review into one row, orders rows by review (jamming, GPS band, distress beacon, drone link, AIS, safety band, restricted, checks disagree, not sure, unknown) and writes the scan log from the same results.
 
 ## Optional fields in a data file
 
@@ -51,6 +78,6 @@ The burst features on `main` (`pipeline/features.py`) give real measurements to 
 ## Known limits
 
 - Drone link widths and the 900 MHz and 5.8 GHz drone rows are typical values from public specs, marked "to verify" in `source`. Check them against real recordings.
-- Barrage jamming across a whole band lands in **unknown**, not **needs a closer look**: the table can say it fits nothing, not that it is jamming.
+- Barrage jamming across a whole band lands in **unknown**, not **needs a closer look**: the table can say it fits nothing, not that it is jamming. Its review card does say **Possible jamming**: a signal over 1 MHz wide that fits nothing in a band the site normally hears gets that card.
 - OpenSky and GPSJam are named as places to check GPS interference, not loaded: OpenSky's free live feed does not carry the navigation-accuracy fields, which need research access.
 - Overture Maps overlaps OpenStreetMap for this purpose, so only OpenStreetMap is used.

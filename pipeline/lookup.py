@@ -31,6 +31,22 @@ CONTEXT = ROOT / "data" / "context"
 BANDS_FILE = CONTEXT / "bands.csv"
 ISM_DEVICES_FILE = CONTEXT / "ism_devices.csv"
 DEFAULT_SITE = CONTEXT / "site.json"
+PROFILES_FILE = CONTEXT / "user_profiles.json"
+# Extra band tables a user profile brings in. A ship also hears marine radio, AIS,
+# distress beacons and ship satellite terminals, which a land site's table leaves out.
+PROFILE_BANDS = {"commercial_ship": CONTEXT / "bands_maritime.csv"}
+
+# What the sign-in answers change (user_profiles.json setup_fields). Only these answers
+# reach the site check; phone numbers never do.
+SITE_FIELDS = ("site_type", "region")
+# Military "Site type": critical infrastructure is judged as a power plant; the other
+# site types (base perimeter, forward operating site, training area) as the demo site.
+POWER_PLANT_SITE = CONTEXT / "site_power_plant.json"
+SITE_TYPE_FILES = {"Critical infrastructure (power, water, comms)": POWER_PLANT_SITE}
+# "Region" (military) and "Sea area" (ship): these use the US table (FCC / NTIA), as the
+# demo site does; any other answer swaps in the overseas frequency list.
+US_REGIONS = {"United States", "US waters"}
+OVERSEAS_SITE = CONTEXT / "site_example_overseas.json"
 
 EXPECTED = "expected"
 UNKNOWN = "unknown"
@@ -84,6 +100,72 @@ def load_bands(path=BANDS_FILE, ism_devices=ISM_DEVICES_FILE):
     return bands
 
 
+def load_profiles(path=PROFILES_FILE):
+    """The user profiles (who is using Argus) and the contact directory."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def site_files(profile=None, fields=None):
+    """The site files the sign-in answers select: the site type's profile, then the region's list if not the US."""
+    fields = fields or {}
+    files = [site_path()]
+    if profile == "military_site_survey" and fields.get("site_type") in SITE_TYPE_FILES:
+        files = [SITE_TYPE_FILES[fields["site_type"]]]
+    region = fields.get("region")
+    if region and region not in US_REGIONS:
+        files.append(OVERSEAS_SITE)
+    return files
+
+
+def site_for(profile=None, fields=None):
+    """The site profile for who is using Argus and where.
+
+    Outside the US the overseas file supplies the frequency list: its expected bands,
+    kept only where this kind of site uses them (a power plant still expects no 2.4 GHz
+    Wi-Fi), plus bands only that region has (868 MHz devices), and its restricted list.
+    The location is dropped, since the demo coordinates are in the US.
+    """
+    files = site_files(profile, fields)
+    site = load_site(files[0])
+    if len(files) == 1:
+        return site
+    region_list = load_site(files[1])
+    us_list = set(load_site(DEFAULT_SITE)["expected_bands"])
+    uses = set(site["expected_bands"])
+    site = {key: value for key, value in site.items() if key not in ("latitude", "longitude")}
+    site["expected_bands"] = [band for band in region_list["expected_bands"] if band in uses or band not in us_list]
+    site["restricted"] = list(site["restricted"]) + list(region_list["restricted"])
+    site["frequency_list"] = region_list.get("frequency_list", "")
+    site["name"] = f"{site['name']}, {fields['region']}"
+    return site
+
+
+def for_profile(profile=None, bands=None, site=None, profiles=None, fields=None, emitters=None):
+    """The band table and site profile, adjusted for who is using Argus.
+
+    The sign-in answers pick the site profile (site_for). A commercial ship also loads
+    bands_maritime.csv and adds its profile's extra_expected_bands to the site's
+    expected list. No profile, or one with no extras, leaves both as they are. `emitters`
+    is the site's list of known emitters (pipeline/uploads.py), if one was added.
+    """
+    bands = list(bands if bands is not None else load_bands())
+    site = dict(site if site is not None else site_for(profile, fields))
+    if emitters:
+        site["known_emitters"] = list(site.get("known_emitters", [])) + list(emitters)
+    if not profile:
+        return bands, site
+    profiles = profiles if profiles is not None else load_profiles()
+    entry = profiles["profiles"].get(profile)
+    if entry is None:
+        raise KeyError(f"Unknown profile {profile!r}.")
+    if profile in PROFILE_BANDS:
+        known = {band["id"] for band in bands}
+        bands += [band for band in load_bands(PROFILE_BANDS[profile]) if band["id"] not in known]
+    extra = [band for band in entry.get("extra_expected_bands", []) if band not in site["expected_bands"]]
+    site["expected_bands"] = list(site["expected_bands"]) + extra
+    return bands, site
+
+
 def site_path(path=None):
     """Where the site profile is read from: the argument, ARGUS_SITE, or the demo site."""
     path = Path(path or os.environ.get("ARGUS_SITE") or DEFAULT_SITE)
@@ -97,10 +179,12 @@ def file_version(path):
     return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
 
-def provenance(site_file=None, bands_file=BANDS_FILE):
+def provenance(site_file=None, bands_file=BANDS_FILE, profile=None, fields=None):
     """Which site and which reference files a site check used, for a packet sent to HQ."""
-    path = site_path(site_file)
-    site = load_site(path)
+    if site_file is not None:
+        files, site = [site_path(site_file)], load_site(site_file)
+    else:
+        files, site = site_files(profile, fields), site_for(profile, fields)
     return {
         "site": {
             key: site[key]
@@ -109,7 +193,7 @@ def provenance(site_file=None, bands_file=BANDS_FILE):
         },
         "versions": {
             "band_table": f"{Path(bands_file).name} {file_version(bands_file)}",
-            "site_profile": f"{path.name} {file_version(path)}",
+            "site_profile": " + ".join(f"{path.name} {file_version(path)}" for path in files),
         },
     }
 
@@ -166,6 +250,7 @@ def _names(bands):
 # Everyday names for what a signal probably is, by the band it matched. Used by the
 # dashboard's site report so a non-expert sees "Drones" rather than band names.
 MYSTERY = "Mystery signals"
+KNOWN = "Known emitters"
 KIND_BY_BAND = {
     "wifi_24": "Wi-Fi & Bluetooth",
     "wifi_5": "Wi-Fi & Bluetooth",
@@ -199,7 +284,18 @@ KIND_BY_BAND = {
     "fm_broadcast": "Radio stations",
     "noaa_weather": "Radio stations",
     "amateur_2m": "Ham radio",
+    # bands_maritime.csv, loaded for the commercial ship profile.
+    "marine_vhf": "Ships & boats",
+    "ais": "Ships & boats",
+    "marine_radar_s": "Ships & boats",
+    "epirb_406": "Distress beacons",
+    "inmarsat_down": "Satellite links",
+    "inmarsat_up": "Satellite links",
+    "iridium": "Satellite links",
 }
+
+# Bands where any visible signal needs a closer look, and what to call such a signal.
+ALERT_TITLES = {"epirb_406": "Possible distress beacon"}
 
 
 def _result(site, group, matches, reason, check_next, protected=False, title="", kind=None):
@@ -265,6 +361,27 @@ def check(observation, bands, site):
                 title="On the restricted list",
             )
 
+    alert = [band for band in in_range if band["flag"] == "alert_any_signal"]
+    if alert:
+        band = alert[0]
+        return _result(site, REVIEW, alert, f"{where} is in {band['name']}. {band['meaning']}", band["check_next"], True,
+                       title=ALERT_TITLES.get(band["id"], "Something on GPS"))
+
+    # The site's own list of known devices (pipeline/uploads.py). It never overrides the
+    # restricted list or GPS above: a known device there still needs a look.
+    for entry in site.get("known_emitters", []):
+        if entry["low_hz"] <= hertz <= entry["high_hz"]:
+            return _result(
+                site,
+                EXPECTED,
+                in_range,
+                f"{where} matches {entry['name']}, on this site's list of known emitters.",
+                "None needed while it matches the list. Update the list if the device changes.",
+                any(band["flag"] == "protected" for band in in_range),
+                title="Known at this site",
+                kind=KIND_BY_BAND.get(in_range[0]["id"], KNOWN) if in_range else KNOWN,
+            )
+
     if not in_range:
         return _result(
             site,
@@ -274,12 +391,6 @@ def check(observation, bands, site):
             "Look it up by frequency and width in Artemis-DB (sigidwiki).",
             title="Not on our map",
         )
-
-    alert = [band for band in in_range if band["flag"] == "alert_any_signal"]
-    if alert:
-        band = alert[0]
-        return _result(site, REVIEW, alert, f"{where} is in {band['name']}. {band['meaning']}", band["check_next"], True,
-                       title="Something on GPS")
 
     fits = [
         band
@@ -344,9 +455,10 @@ def check(observation, bands, site):
     return _result(site, EXPECTED, expected + drones, reason, band["check_next"], protected, title="Normal here")
 
 
-def check_all(observations, bands=None, site=None):
-    bands = bands if bands is not None else load_bands()
-    site = site if site is not None else load_site()
+def check_all(observations, bands=None, site=None, profile=None, fields=None, emitters=None):
+    """Site-check every signal. `profile` is a user profile id from user_profiles.json, `fields` its
+    sign-in answers, `emitters` the site's known emitters."""
+    bands, site = for_profile(profile, bands, site, fields=fields, emitters=emitters)
     return [check(observation, bands, site) for observation in observations]
 
 

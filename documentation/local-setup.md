@@ -144,7 +144,16 @@ To start one process at a time, from `frontend/`: `npm run dev:frontend`, `npm r
 4. Ask the chat, for example "What signals are around us?" or "Is anything unusual?". It answers from what Argus has heard.
 5. Press **Stop** to end. If the radio is unplugged mid-run, listening stops and the error is shown at the top.
 
-Laya's file classification (`POST /classify`) is still available through the API and the command line (step 7), but the app no longer has a Library.
+Laya's file classification (`POST /classify`) is still available through the API and the command line (step 7).
+
+**Or scan a recording or a demo scene.** On the Overview, after choosing a role:
+
+1. Press **Start scan** to play a built-in scene, or **Use a recording instead** to add your own file: `data/observations-full.jsonl` from the repository root, any data file made with `python -m pipeline.ingest`, or an rtl_power / hackrf_sweep CSV. Each data row needs `center_frequency_hz`, `bandwidth_hz`, and `modulation`.
+2. A file that cannot be used says why under its name.
+3. Press **Scan recording**. Only the first 100 rows are classified, with the questions in `data/data-full.json` unless you add a questions file. Chat is paused while Laya has the GPU. On a small GPU this is often under a minute for 100 rows, plus the time to load Ollama again afterward (several seconds to half a minute). Asking the chat to analyze the remaining rows, or a different number, runs Laya on that slice and summarizes it.
+4. When the report shows, ask the chat about the result. It answers from Laya's output. If the result does not contain the answer, it says so.
+
+The result stays until the Laya service restarts, including across a page reload.
 
 ## 7. Command line only
 

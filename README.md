@@ -45,6 +45,14 @@ npm run dev
 
 Then open <http://localhost:3000>, choose **Radio** or **Replay** at the top right, and press **Listen**. `npm run dev` starts the web app, the chat agent and the Argus service together.
 
+Choose a role and, if you like, fill in the short setup. Then press **Start scan** to play a built-in scene, or use your own files:
+
+1. On the Scan page, press **Use a recording instead** and add a data file, such as [data/observations-full.jsonl](data/observations-full.jsonl), or an rtl_power / hackrf_sweep CSV.
+2. Press **Scan recording**. The chat is paused while the classifier runs, and the same pipeline view and report follow.
+3. Ask the chat what it found.
+
+The first 100 rows are classified, with the built-in questions in `data/data-full.json` unless you add your own questions file. Ask the chat to analyze the remaining rows, or a different number, and it runs Laya on that slice and summarizes it. On the report, **Add data** adds more recordings or a list of the site's known emitters, then **Scan again with them**.
+
 ## Input files
 
 **A data file** is a JSON list of objects, or one object per line (JSONL):
@@ -77,7 +85,7 @@ Orange arrows are a classification run. Blue arrows are a chat turn. The dashed 
 
 | Process | Address | Job |
 |---|---|---|
-| Next.js app | `localhost:3000` | The page: live listening, alerts and the chat. Forwards requests to the Argus service |
+| Next.js app | `localhost:3000` | The page: sign-in, the Overview (risk-ordered report), live listening, alerts, the Reliability and data page and the chat. Forwards requests to the Argus service |
 | LangGraph agent | `localhost:2024` | Builds each chat turn ([frontend/backend/agent.ts](frontend/backend/agent.ts)) |
 | Argus service | `localhost:8000` | Listens with the HackRF and raises alerts; checks files and runs Laya; keeps the current result ([pipeline/server.py](pipeline/server.py)) |
 | Ollama | `localhost:11434` | Runs the chat model |
@@ -114,6 +122,11 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `GET /context` | The current result as the text the chat model answers from, and whether a run is in progress |
 | `DELETE /context` | Forgets the current result and the stored files |
 | `GET /health` | Answers `{"status": "ok"}` |
+| `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
+| `POST /contacts` | Takes `{"profile", "fields"}` and returns who that role's review cards will call, in order, for the setup screen's preview |
+| `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
+
+`/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `/scan` and `POST /scene` also take added files: `data` (recordings: data files or rtl_power / hackrf_sweep CSVs, added to the scene's signals or scanned alone with `"scene": null`), `knowledge` (Laya question files, replacing the built-in ones) and `emitters` (lists of the site's known emitters, which the site check counts as normal; see `pipeline/uploads.py`). `GET /scene` takes the profile and site answers as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, the risk summary and the scan pace, for the Scan page. A result's `site_report.risk` is the scan ordered by risk (`pipeline/risk.py`).
 
 One result is kept at a time, in memory. A second run started while one is going is refused.
 
@@ -129,6 +142,8 @@ One result is kept at a time, in memory. A second run started while one is going
 | Observations per run | `MAX_OBSERVATIONS` in `pipeline/inputs.py` | 100 |
 | Site profile for the site check | `ARGUS_SITE` environment variable (a site file) | `data/context/site.json` |
 | Recordings for Replay | `ARGUS_REPLAY_DIR` environment variable (a folder of `.sigmf-meta` files) | `mod-classifier/captures/2026-12-02-room-night` |
+| Longest wait for the chat model to reword a review card | `ARGUS_POLISH_TIMEOUT_S` environment variable, in seconds | 30 |
+| How long a demo scan plays on the Scan page | `ARGUS_SCAN_PACE` environment variable, in seconds (3 to 120) | 18 |
 
 The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
 
@@ -214,7 +229,7 @@ python -m pytest tests
 | Path | What is there |
 |---|---|
 | [pipeline/](pipeline/) | The classifier wrapper, file checks, chat context and the HTTP service |
-| [frontend/](frontend/) | The app: live listening, alerts, chat, the LangGraph agent and the proxies |
+| [frontend/](frontend/) | The app: Overview, live listening (RF expert), Reliability and data, chat, the LangGraph agent and the proxies |
 | [finetune/](finetune/) | Data converters, dataset builder, training and evaluation scripts |
 | [data/](data/) | The knowledge files, the 774 test observations and the training observations |
 | [tests/](tests/) | Tests for file checking, the chat context, checkpoint selection and the HTTP service |
