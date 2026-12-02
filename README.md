@@ -117,7 +117,7 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
 | `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
 
-`/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `GET /scene` takes the same as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, for the Scan page.
+`/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `GET /scene` takes the same as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, the risk summary and the scan pace, for the Scan page. A result's `site_report.risk` is the scan ordered by risk (`pipeline/risk.py`).
 
 One result is kept at a time, in memory. A second run started while one is going is refused.
 
@@ -133,6 +133,7 @@ One result is kept at a time, in memory. A second run started while one is going
 | Observations per run | `MAX_OBSERVATIONS` in `pipeline/inputs.py` | 100 |
 | Site profile for the site check | `ARGUS_SITE` environment variable (a site file) | `data/context/site.json` |
 | Longest wait for the chat model to reword a review card | `ARGUS_POLISH_TIMEOUT_S` environment variable, in seconds | 30 |
+| How long a demo scan plays on the Scan page | `ARGUS_SCAN_PACE` environment variable, in seconds (3 to 120) | 18 |
 
 The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. The model has to support tool calling, which the chat uses to classify another slice of rows. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
 

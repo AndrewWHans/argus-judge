@@ -51,6 +51,8 @@ When a signal needs a closer look or is unknown, [pipeline/review.py](../../pipe
 
 Try it without Laya or Ollama: `python -m pipeline.review data/scenes/drone.jsonl commercial_ship`.
 
+Each signal's level on the report is its card's urgency: **Act now**, **Check soon** or **Log it**, or **Normal here** when it is expected. [pipeline/risk.py](../../pipeline/risk.py) groups signals with the same review into one row, orders rows by review (jamming, GPS band, distress beacon, drone link, AIS, safety band, restricted, checks disagree, not sure, unknown) and writes the scan log from the same results.
+
 ## Optional fields in a data file
 
 A signal row may carry two extra fields, which Laya ignores and the site check uses:

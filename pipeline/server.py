@@ -1,6 +1,7 @@
 """HTTP service the dashboard uses to run Laya and read back what it found."""
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import analysis, checkpoint, review, trace
+from pipeline import analysis, checkpoint, review, risk, trace
 from pipeline.context import build_context, build_summary, is_jamming_flagged
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
 from pipeline.lookup import SITE_FIELDS, check_all, for_profile, load_profiles, provenance, site_for
@@ -69,6 +70,26 @@ class ReviewRequest(BaseModel):
 # Built-in scenes for the Scan button: files shipped in data/, so a demo needs no uploads.
 # The badge says plainly what is being shown; it is not a live radio.
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def scan_pace_s():
+    """How long the Scan page spreads a demo scan over, in seconds (ARGUS_SCAN_PACE, default 18).
+
+    A live capture can be quicker; this only paces the replay of a built-in scene.
+    """
+    try:
+        pace = float(os.environ.get("ARGUS_SCAN_PACE", "18"))
+    except ValueError:
+        pace = 18.0
+    return min(120.0, max(3.0, pace))
+
+
+def _risk(facts_list, profile, fields, site_name):
+    """The risk summary (pipeline/risk.py), or None if the playbook cannot be read."""
+    try:
+        return risk.summarize(facts_list, profile, fields, site_name)
+    except (OSError, ValueError, KeyError):
+        return None
 ANDREW_BADGE = "Demo: illustrative scenario by Andrew, not a real capture"
 SCENES = {
     "campus": {
@@ -274,6 +295,8 @@ def _execute(questions, observations, names, total, offset, knowledge, data, jam
         "setup": setup,
     }
     _signals = _signal_facts(observations, rows, jamming, profile, setup)
+    if summary.get("site_report"):
+        summary["site_report"]["risk"] = _risk(list(_signals.values()), profile, setup, summary["site_report"]["site"])
     return {"summary": summary}
 
 
@@ -344,11 +367,14 @@ def _scene_payload(name, profile, fields):
         return trace.signal_trace(observation, facts, card)
 
     signals = []
+    facts_list = []
     for row, lookup in zip(observations, lookups):
         signal = {"id": str(row["id"]), "frequency_hz": row["center_frequency_hz"]}
         if lookup:
             signal.update(kind=lookup["kind"], title=lookup["title"], triage=lookup["triage"])
-            signal["trace"] = traced(row, review.signal_facts(row, lookup, bands, site))
+            facts = review.signal_facts(row, lookup, bands, site)
+            facts_list.append(facts)
+            signal["trace"] = traced(row, facts)
         signals.append(signal)
     payload = {
         "name": name,
@@ -357,10 +383,15 @@ def _scene_payload(name, profile, fields):
         "total": total,
         "signals": signals,
         "location": _location(profile, setup),
+        "pace_s": scan_pace_s(),
     }
     if is_jamming_flagged(jamming) and bands is not None:
         # Judged on the band as a whole, so kept apart from the signals; the pipeline view shows it last.
-        payload["jamming"] = {"trace": traced({}, review.jamming_facts(jamming, bands))}
+        facts = review.jamming_facts(jamming, bands)
+        facts_list.append(facts)
+        payload["jamming"] = {"trace": traced({}, facts)}
+    # The same summary the report will show, so the scan log and Heard so far match it.
+    payload["risk"] = _risk(facts_list, profile, setup, site.get("name", found["title"])) if facts_list else None
     return payload
 
 

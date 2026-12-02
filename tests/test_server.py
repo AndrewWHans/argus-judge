@@ -553,3 +553,35 @@ def test_the_jamming_scene_traces_the_assessment_last(client):
     assert stages["detect"]["noise_rise_db"] == 18.0
     assert stages["act"]["card"]["review_id"] == "possible_jamming"
     assert len(scene["signals"]) == 1
+
+
+# --- Risk summary and pacing ---------------------------------------------------------------
+
+
+def test_a_scan_result_carries_the_risk_summary(scene_client):
+    report = scene_client.post("/scan", json={"scene": "drone", "profile": "military_site_survey"}).json()["summary"][
+        "site_report"
+    ]
+    found = report["risk"]
+    assert {entry["level"]: entry["count"] for entry in found["levels"]} == {"urgent": 1, "soon": 0, "log": 0, "normal": 3}
+    assert found["rows"]["urgent"][0]["title"] == "Possible drone link at 2.442 GHz"
+    assert found["log"][-1]["key"] == "log.done"
+
+
+def test_the_jamming_result_counts_the_assessment_once(scene_client):
+    found = scene_client.post("/scan", json={"scene": "jamming"}).json()["summary"]["site_report"]["risk"]
+    assert [row["title"] for row in found["rows"]["urgent"]] == ["Possible jamming across 902-928 MHz"]
+
+
+def test_scene_gives_the_same_risk_summary_and_its_pace(client, monkeypatch):
+    scene = client.get("/scene", params={"name": "drone", "profile": "military_site_survey"}).json()
+    assert scene["pace_s"] == 18.0
+    assert scene["risk"]["levels"][0] == {"level": "urgent", "count": 1}
+    monkeypatch.setenv("ARGUS_SCAN_PACE", "25")
+    assert client.get("/scene").json()["pace_s"] == 25.0
+
+
+@pytest.mark.parametrize(("value", "expected"), [("1", 3.0), ("500", 120.0), ("soon", 18.0), ("6.5", 6.5)])
+def test_the_scan_pace_is_kept_sensible(monkeypatch, value, expected):
+    monkeypatch.setenv("ARGUS_SCAN_PACE", value)
+    assert server.scan_pace_s() == expected
