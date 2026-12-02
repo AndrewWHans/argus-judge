@@ -30,6 +30,7 @@ from ui import hackrf, service  # first: service puts the repo root (for pipelin
 
 from mcls.contracts import band_of  # noqa: E402
 from pipeline.features import detect_bursts  # noqa: E402
+from pipeline.signal_rules import matches_spur, rule_label  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -45,9 +46,14 @@ PRESETS = (
     Stop("433 MHz sensors", 433.92e6),
     Stop("915 MHz ISM", 915.0e6),
     Stop("Cellular (AWS)", 2130e6),
+    # Bluetooth LE advertising channels 37/38/39 (2402/2426/2480 MHz), tuned 3 MHz off
+    # so the radio's DC spike is not on top of them.
+    Stop("BLE adv ch 37", 2405e6),
     Stop("Wi-Fi ch 1", 2412e6),
+    Stop("BLE adv ch 38", 2429e6),
     Stop("Wi-Fi ch 6", 2437e6),
     Stop("Wi-Fi ch 11", 2462e6),
+    Stop("BLE adv ch 39", 2477e6),
     Stop("Wi-Fi 5G ch 36", 5180e6),
     Stop("Wi-Fi 5G ch 157", 5785e6),
 )
@@ -125,17 +131,31 @@ class RadioHoundClassifier:
         return f"RadioHound classifier (\"unknown\" below {self.model.meta['threshold']:.0%} confidence)"
 
     def classify(self, rec: service.Recording) -> tuple[list[dict], int]:
-        rows = self._module.classify(self.model, rec.iq, rec.sample_rate_hz, rec.center_frequency_hz,
-                                     keep_noise=True)
-        shown = [row for row in rows if row["label_guess"] != "noise"]
-        for row in shown:
+        """The same steps as `signal_classifier.classify`, keeping the features for the rules."""
+        from pipeline.signal_features import FEATURE_NAMES, capture_features
+
+        found = capture_features(rec.iq, rec.sample_rate_hz, rec.center_frequency_hz)
+        if not found:
+            return [], 0
+        matrix = np.array([[features[name] for name in FEATURE_NAMES] for _, features in found], dtype=np.float32)
+        capture_s = len(rec.iq) / rec.sample_rate_hz
+        shown = []
+        for (burst, features), result in zip(found, self._module.predict(self.model, matrix)):
+            if result["label_guess"] == "noise":
+                continue
+            row = {key: burst.get(key) for key in self._module.BURST_FIELDS}
+            row["pulses"] = burst.get("pulses")
+            row.update(result)
             row["class"] = row["label"]
             row["band"] = band_of(row["center_frequency_hz"])
             notes = [] if row["modulation"] == self._module.UNKNOWN else [row["modulation"]]
             if row["label"] == self._module.UNKNOWN:
                 notes.append(f"guess: {row['label_guess']}")
             row["detail"] = ", ".join(notes)
-        return shown, len(rows)
+            rule = rule_label(burst, features, capture_s, sample_rate_hz=rec.sample_rate_hz)
+            row["rule_class"], row["rule"] = rule if rule else ("", "")
+            shown.append(row)
+        return shown, len(found)
 
 
 class RoutedClassifier:
@@ -175,7 +195,7 @@ class StopResult:
     band: str
     spectrum_db: np.ndarray  # SPECTRUM_BINS levels in dB above the noise floor, low to high frequency
     peak_db: float
-    bursts: list[dict]  # rows with class, confidence and detail, or detect_bursts dicts when not classified
+    bursts: list[dict]  # rows with class, confidence, detail and rule_class (`pipeline.signal_rules`)
     bursts_found: int
     classified: bool
     seconds: float  # wall time for recording + processing
@@ -205,6 +225,12 @@ def process(stop: Stop, rec: service.Recording, classifier: Classifier | None = 
         found = len(bursts)
         for burst in bursts:
             burst["band"] = band_of(burst["center_frequency_hz"])
+    capture_s = len(rec.iq) / rec.sample_rate_hz
+    for burst in bursts:
+        if "rule_class" not in burst:
+            rule = rule_label(burst, None, capture_s, sample_rate_hz=rec.sample_rate_hz)
+            burst["rule_class"], burst["rule"] = rule if rule else ("", "")
+        burst.pop("spans", None)  # sample indices: not needed past this point
     levels = spectrum(rec.iq)
     return StopResult(stop, band_of(stop.frequency_hz), levels, float(levels.max()), bursts, found,
                       classifier is not None, time.monotonic() - started, rec)
@@ -231,24 +257,9 @@ def scan(stops: list[Stop], source: Source, classifier: Classifier | None = None
 
 #: Bursts weaker than this (dB above the noise) are hidden: at 1 dB a "burst" is noise wobble.
 MIN_SNR_DB = 3.0
-#: A spur is the HackRF's own narrow, always-on tone; a burst this close to one is hidden.
+#: `find_spurs`: what counts as narrow, and how close two detections must be to be the same tone.
 SPUR_MAX_WIDTH_HZ = 200e3
 SPUR_TOLERANCE_HZ = 50e3
-#: Cellular downlinks (US): 700 MHz (bands 12/13/14/17), PCS (2/25), AWS (4/66).
-CELLULAR_DOWNLINKS = ((729e6, 768e6), (1930e6, 1995e6), (2110e6, 2200e6))
-WIFI_5GHZ = (5150e6, 5895e6)
-
-
-def band_hint(burst: dict) -> str:
-    """What the band and width alone suggest, by rule; shown beside the model, never in place of it."""
-    frequency, width = burst["center_frequency_hz"], burst["bandwidth_hz"]
-    if width >= 15e6 and (band_of(frequency) == "ism_2400" or WIFI_5GHZ[0] <= frequency <= WIFI_5GHZ[1]):
-        return "Wi-Fi channel"
-    if band_of(frequency) == "fm_broadcast" and 100e3 <= width <= 300e3:
-        return "FM station"
-    if width >= 1.4e6 and any(low <= frequency <= high for low, high in CELLULAR_DOWNLINKS):
-        return "cellular"
-    return ""
 
 
 @dataclass
@@ -258,8 +269,7 @@ class Spurs:
     spurs: list[dict] = field(default_factory=list)  # {"frequency_hz", "bandwidth_hz"}
 
     def matches(self, burst: dict) -> bool:
-        return burst["bandwidth_hz"] <= SPUR_MAX_WIDTH_HZ and any(
-            abs(burst["center_frequency_hz"] - spur["frequency_hz"]) <= SPUR_TOLERANCE_HZ for spur in self.spurs)
+        return matches_spur(burst, self.spurs)
 
     def save(self, path: Path) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -289,13 +299,12 @@ def find_spurs(passes: list[list[StopResult]]) -> Spurs:
 
 
 def tidy(result: StopResult, min_snr_db: float = MIN_SNR_DB, spurs: Spurs | None = None) -> StopResult:
-    """Hide weak bursts and known spurs, and add `band_hint` to the rest (in place; also returned)."""
+    """Hide weak bursts and known spurs (in place; also returned)."""
     kept = []
     for burst in result.bursts:
         if burst["snr_db"] < min_snr_db or (spurs is not None and spurs.matches(burst)):
             result.hidden += 1
             continue
-        burst["band_hint"] = band_hint(burst)
         kept.append(burst)
     result.bursts = kept
     return result

@@ -129,7 +129,7 @@ def bursts_table(results: dict[live.Stop, live.StopResult]) -> Table:
     if classified:
         for name in ("Class", "Conf.", "Detail"):
             table.add_column(name, justify="right" if name == "Conf." else "left")
-    table.add_column("Band says (rule, not the model)")
+    table.add_column("Rule says (reference, not the model)")
     for burst in rows[:MAX_BURST_ROWS]:
         cells = [megahertz(burst["center_frequency_hz"]), bandwidth(burst["bandwidth_hz"]), f"{burst['snr_db']:.1f} dB",
                  duration(burst), burst.get("band", "")]
@@ -137,7 +137,7 @@ def bursts_table(results: dict[live.Stop, live.StopResult]) -> Table:
             label = burst.get("class", "")
             cells += [Text(label, style="yellow" if label == "unknown" else "bold"),
                       f"{burst.get('confidence', 0):.0%}", Text(burst.get("detail", ""), style="dim")]
-        cells.append(Text(burst.get("band_hint", ""), style="cyan"))
+        cells.append(Text(burst.get("rule_class", ""), style="cyan"))
         table.add_row(*cells)
     if not rows:
         table.add_row(Text("No burst rose above the noise floor.", style="dim"))
@@ -156,7 +156,7 @@ def json_rows(result: live.StopResult, when: str, label: str | None = None) -> l
         row = {key: value for key, value in burst.items() if key != "models"}
         row.update({"time": when, "stop": result.stop.name, "tuned_hz": result.stop.frequency_hz})
         if label:
-            row["label"] = label
+            row["session_label"] = label
         out.append(row)
     return out
 

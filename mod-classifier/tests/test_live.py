@@ -188,24 +188,33 @@ def test_radiohound_classifier_runs_on_a_capture():
 
 
 def test_radiohound_rows_are_labelled_for_display(monkeypatch):
-    rows = [
-        {"center_frequency_hz": 433.9e6, "label": "keyfob_ook", "label_guess": "keyfob_ook", "confidence": 0.97,
-         "modulation": "OOK"},
-        {"center_frequency_hz": 2.44e9, "label": "unknown", "label_guess": "wifi", "confidence": 0.41,
-         "modulation": "unknown"},
-        {"center_frequency_hz": 915e6, "label": "noise", "label_guess": "noise", "confidence": 0.9,
-         "modulation": "unknown"},
+    found = [
+        ({"center_frequency_hz": 433.9e6, "bandwidth_hz": 20e3, "snr_db": 20.0, "duty_cycle": 0.4, "pulses": 12,
+          "start_s": 0.001, "end_s": 0.009}, {"log_pulse_s": -3.5}),
+        ({"center_frequency_hz": 2437e6, "bandwidth_hz": 18e6, "snr_db": 15.0, "duty_cycle": 0.3, "pulses": 5,
+          "start_s": 0.0, "end_s": 0.01}, {"log_pulse_s": -3.0, "spectral_flatness": 0.95, "spectral_peak_db": 3.0}),
+        ({"center_frequency_hz": 915e6, "bandwidth_hz": 1e6, "snr_db": 5.0, "duty_cycle": 1.0, "pulses": 1,
+          "start_s": 0.0, "end_s": 0.01}, {"log_pulse_s": -2.0}),
     ]
-    from pipeline import signal_classifier
+    predictions = [
+        {"label": "keyfob_ook", "label_guess": "keyfob_ook", "confidence": 0.97, "modulation": "OOK"},
+        {"label": "unknown", "label_guess": "wifi", "confidence": 0.41, "modulation": "unknown"},
+        {"label": "noise", "label_guess": "noise", "confidence": 0.9, "modulation": "unknown"},
+    ]
+    from pipeline import signal_classifier, signal_features
 
     classifier = live.RadioHoundClassifier.__new__(live.RadioHoundClassifier)
     classifier._module, classifier.model = signal_classifier, None
-    monkeypatch.setattr(signal_classifier, "classify", lambda *args, **kwargs: [dict(r) for r in rows])
+    monkeypatch.setattr(signal_features, "capture_features", lambda *args, **kwargs: found)
+    monkeypatch.setattr(signal_features, "FEATURE_NAMES", ("log_pulse_s",))
+    monkeypatch.setattr(signal_classifier, "predict", lambda model, matrix: [dict(p) for p in predictions])
     rec = hackrf.capture(433.92e6, seconds=0.01, runner=FakeRadio())
-    shown, found = classifier.classify(rec)
-    assert found == 3 and [r["class"] for r in shown] == ["keyfob_ook", "unknown"]
+    shown, count = classifier.classify(rec)
+    assert count == 3 and [r["class"] for r in shown] == ["keyfob_ook", "unknown"]  # noise counted, not shown
     assert shown[0]["detail"] == "OOK" and shown[0]["band"] == "ism_433"
     assert shown[1]["detail"] == "guess: wifi" and shown[1]["band"] == "ism_2400"
+    # The reference rule, beside (not instead of) the model:
+    assert [r["rule_class"] for r in shown] == ["keyfob_ook", "wifi"]
 
 
 @needs_model
@@ -253,23 +262,26 @@ def test_history_counts_a_class_once_per_pass_with_its_best_confidence():
     assert (seen.passes, seen.confidence) == (1, pytest.approx(0.9))
 
 
-def test_tidy_hides_weak_bursts_and_spurs_and_adds_band_hints():
+def test_tidy_hides_weak_bursts_and_spurs():
     spurs = live.Spurs([{"frequency_hz": 2453.9e6, "bandwidth_hz": 20e3}])
     result = stop_result(WIFI6, [burst(2437e6, 19e6), burst(2435e6, snr_db=0.7),
                                  burst(2453.92e6, 30e3), burst(2453.92e6, 5e6)])
     live.tidy(result, min_snr_db=3.0, spurs=spurs)
     assert result.hidden == 2
     assert [b["bandwidth_hz"] for b in result.bursts] == [19e6, 5e6]  # a wide signal on a spur stays
-    assert [b["band_hint"] for b in result.bursts] == ["Wi-Fi channel", ""]
 
 
-@pytest.mark.parametrize("frequency, width, hint", [
-    (2437e6, 18e6, "Wi-Fi channel"), (5180e6, 19e6, "Wi-Fi channel"), (2437e6, 2e6, ""),
-    (89.7e6, 150e3, "FM station"), (100e6, 17e6, ""), (2133e6, 5e6, "cellular"), (751e6, 10e6, "cellular"),
-    (433.92e6, 20e3, ""), (915e6, 18e6, ""),
-])
-def test_band_hint(frequency, width, hint):
-    assert live.band_hint({"center_frequency_hz": frequency, "bandwidth_hz": width}) == hint
+def test_presets_cover_the_ble_advertising_channels_off_the_dc_spike():
+    for channel in (2402e6, 2426e6, 2480e6):
+        offsets = [abs(channel - stop.frequency_hz) for stop in live.PRESETS]
+        assert any(1e6 <= offset <= 5e6 for offset in offsets), channel
+
+
+def test_process_adds_the_rule_label_without_a_classifier(tmp_path):
+    samples = int(0.02 * FS)
+    rec = hackrf.capture(2437e6, seconds=0.02, runner=FakeRadio(np.concatenate([air(SETTLE, seed=1), air(samples)])))
+    result = live.process(WIFI6, rec, None)
+    assert all("rule_class" in b and "spans" not in b for b in result.bursts)
 
 
 def test_find_spurs_keeps_narrow_detections_present_in_every_pass(tmp_path):
