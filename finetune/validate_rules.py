@@ -72,18 +72,21 @@ def _init(model_dir: str | None, spurs: list | None) -> None:
     _SPURS = spurs
 
 
-def label_file(meta_path: Path) -> list[dict]:
-    """One row per detection in a recording: measurements, rule label and model prediction."""
+def detections(meta_path: Path, spurs=None) -> tuple[list[dict], np.ndarray]:
+    """Every detection in a recording: (rows with measurements and rule label, feature matrix).
+
+    The same steps as the live path (`capture_features`), so the features are exactly what
+    the model sees; `finetune.room_dataset` uses them for training."""
     iq, rate, centre, meta = read_sigmf(meta_path)
     found = capture_features(iq, rate, centre)
-    if not found:
-        return []
     matrix = np.array([[features[name] for name in FEATURE_NAMES] for _, features in found], dtype=np.float32)
+    if not found:
+        return [], matrix.reshape(0, len(FEATURE_NAMES))
     capture_s = len(iq) / rate
     info, capture = meta["global"], meta["captures"][0]
     rows = []
-    for (burst, features), result in zip(found, signal_classifier.predict(_MODEL, matrix)):
-        rule = rule_label(burst, features, capture_s, _SPURS, sample_rate_hz=rate)
+    for burst, features in found:
+        rule = rule_label(burst, features, capture_s, spurs, sample_rate_hz=rate)
         rows.append({
             "file": str(meta_path),
             "session_label": info.get("argus:label"),
@@ -99,6 +102,17 @@ def label_file(meta_path: Path) -> list[dict]:
             "end_s": float(burst["end_s"]),
             "rule_class": rule[0] if rule else None,
             "rule": rule[1] if rule else None,
+        })
+    return rows, matrix
+
+
+def label_file(meta_path: Path) -> list[dict]:
+    """One row per detection in a recording: measurements, rule label and model prediction."""
+    rows, matrix = detections(meta_path, _SPURS)
+    if not rows:
+        return []
+    for row, result in zip(rows, signal_classifier.predict(_MODEL, matrix)):
+        row.update({
             "model_class": result["label"],
             "label_guess": result["label_guess"],
             "confidence": result["confidence"],
