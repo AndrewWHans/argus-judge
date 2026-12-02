@@ -71,8 +71,19 @@ sliced remotely.
 
 `ui/hackrf.py` records from a HackRF One plugged into this computer, `ui/live.py`
 runs one pass over a list of frequencies (the function the app will call), and
-`ui/live_cli.py` shows the result in the terminal. Each recording goes through the
-same `service.classify` as an upload. **Receive only:** nothing here transmits.
+`ui/live_cli.py` shows the result in the terminal. **Receive only:** nothing here
+transmits.
+
+Two classifiers can name the bursts (`--classifier`):
+
+- `radiohound` (default): the model trained on our own HackRF recordings from the
+  RadioHound lab (`pipeline/signal_classifier.py`, model in `models/signal-classifier/`,
+  write-up in `finetune/README.md`). Classes: bluetooth, carrier, cellular,
+  fm_broadcast, keyfob_ook, psk, qam, wifi, or "unknown" below 54% confidence. It
+  also names the modulation. Signals it calls noise are counted but not listed. Runs
+  in the repo's `.venv`.
+- `mod`: the wave 5 models above, through the same `service.classify` as an upload.
+  Needs `.venv-ui`.
 
 One-time setup: `sudo apt install hackrf`, plug in the board with its antenna,
 and check that `hackrf_info` lists it.
@@ -80,22 +91,29 @@ and check that `hackrf_info` lists it.
 ```bash
 cd mod-classifier
 ../.venv/bin/python -m ui.live_cli --no-classify --once    # radio only: one pass, then exit
-.venv-ui/bin/python -m ui.live_cli                          # live screen, every burst classified
-.venv-ui/bin/python -m ui.live_cli --freq 2.437G --freq 2.462G
-.venv-ui/bin/python -m ui.live_cli --save captures/         # also keep every recording (SigMF)
-.venv-ui/bin/python -m ui.live_cli --replay captures/       # play saved recordings, no radio
+../.venv/bin/python -m ui.live_cli                          # live screen, RadioHound classifier
+../.venv/bin/python -m ui.live_cli --freq 2.437G --freq 2.462G
+../.venv/bin/python -m ui.live_cli --save captures/         # also keep every recording (SigMF)
+../.venv/bin/python -m ui.live_cli --replay captures/       # play saved recordings, no radio
+.venv-ui/bin/python -m ui.live_cli --classifier mod         # the wave 5 models instead
 ```
 
 - Default stops: FM 98 MHz (a quick antenna check: stations are always on),
-  433.92 MHz, 915 MHz, Wi-Fi channels 1, 6 and 11, and 5785 MHz. Each is 0.1 s
+  433.92 MHz, 915 MHz, a cellular downlink (2130 MHz), Wi-Fi channels 1, 6 and 11,
+  and 5785 MHz. Each is 0.1 s
   at 20 MS/s (the classifier's own rate, so no resampling).
 - The screen shows, per stop, a spectrum across the 20 MHz (blank = noise floor,
-  full block = 40 dB above it), then the strongest bursts with their class.
+  full block = 40 dB above it), then the strongest bursts with their class,
+  confidence and detail (modulation, or the deciding model for `mod`).
 - Gain: start at the defaults (`--lna 24 --vga 20`). If everything looks like one
   wide block near a strong transmitter, lower `--lna`; if nothing shows, raise
   `--vga`. `--amp` adds 11 dB and can overload; leave it off unless signals are weak.
 - The HackRF's DC offset (a spike at the exact tuned frequency) is removed before
   burst detection.
+- Check of the live path: 24 real RadioHound recordings (one per signal type, −20 dBm)
+  replayed through the CLI gave the labelled class for 23. The miss is one BPSK
+  recording in which the classifier finds no signal even when called directly. The
+  model was trained on these recordings, so this checks the plumbing, not accuracy.
 - Saved recordings upload unchanged to the Burst Router page, and double as a
   replay backup for a demo. `--json FILE` appends every burst as a JSON line.
 
