@@ -9,6 +9,7 @@ export function exampleAlert(now: Date = new Date()): Alert {
   return {
     id: EXAMPLE_ALERT_ID,
     kind: "example",
+    severity: "critical",
     title: "Something on GPS",
     reason: "The GPS band should be silent here; any signal strong enough to see can disturb navigation receivers.",
     check_next: "Check whether GPS devices nearby lose their position, and note the time.",

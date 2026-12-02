@@ -24,6 +24,9 @@ export type StopView = {
   name: string;
   frequency_hz: number;
   band: string;
+  /** Width of the recorded slice, Hz (20 MHz on the HackRF). */
+  span_hz: number;
+  /** Power per column, dB above this stop's noise floor, low to high frequency. */
   spectrum_db: number[];
   peak_db: number;
   hidden: number;
@@ -32,9 +35,12 @@ export type StopView = {
   seen: Seen[];
 };
 
+export type Severity = "critical" | "warning";
+
 export type Alert = {
   id: string;
   kind: "site" | "jamming" | "unknown" | "example";
+  severity: Severity;
   title: string;
   reason: string;
   check_next: string;
@@ -46,6 +52,26 @@ export type Alert = {
   cleared?: string;
 };
 
+export type PlannedStop = { name: string; frequency_hz: number };
+
+/** What listens: the HackRF (GET /live/device) or the saved recordings. */
+export type Device = {
+  kind: "radio" | "replay";
+  name: string;
+  connected: boolean;
+  error?: string | null;
+  serial?: string;
+  firmware?: string;
+  link?: string;
+  sample_rate_hz?: number;
+  lna_db?: number;
+  vga_db?: number;
+  folder?: string;
+  recordings?: number;
+  stops?: number;
+  span_hz?: number;
+};
+
 export type Snapshot = {
   listening: boolean;
   source: "radio" | "replay" | null;
@@ -55,6 +81,10 @@ export type Snapshot = {
   error: string | null;
   stops: StopView[];
   pending: string[];
+  plan: PlannedStop[];
+  /** The stop being recorded right now, while listening. */
+  current: string | null;
+  device: Device | null;
   alerts: Alert[];
 };
 
@@ -67,6 +97,9 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   error: null,
   stops: [],
   pending: [],
+  plan: [],
+  current: null,
+  device: null,
   alerts: [],
 };
 
@@ -107,10 +140,28 @@ export function headline(stop: StopView): Seen | null {
   return stop.seen[0] ?? null;
 }
 
-/** Active alerts first, newest first within each group. */
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1 };
+
+/** Active alerts first, then critical before warning, then newest first. */
 export function sortAlerts(alerts: Alert[]): Alert[] {
   return [...alerts].sort((a, b) => {
     if (a.active !== b.active) return a.active ? -1 : 1;
+    if (a.severity !== b.severity) return SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
     return b.first_seen.localeCompare(a.first_seen);
   });
+}
+
+/** "00:01:12". */
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+
+/** "now", "24 s ago", "3 min ago". */
+export function formatAgo(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 5) return "now";
+  if (s < 60) return `${s} s ago`;
+  return `${Math.floor(s / 60)} min ago`;
 }
