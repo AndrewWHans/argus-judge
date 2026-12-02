@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -122,7 +123,7 @@ def test_scan_finds_the_burst_from_a_replay(tmp_path):
     hackrf.save_sigmf(rec, tmp_path)
     source = live.ReplaySource(tmp_path)
     seen = []
-    results = live.scan(source.stops(), source, bank=None, on_result=seen.append)
+    results = live.scan(source.stops(), source, None, on_result=seen.append)
     assert len(results) == 1 and seen == results
     result = results[0]
     assert result.band == "ism_2400" and not result.classified
@@ -155,3 +156,64 @@ def test_cli_once_from_a_replay(tmp_path, capsys, monkeypatch):
     assert code == 0
     shown = capsys.readouterr().out
     assert "98.000 MHz" in shown and "fm_broadcast" in shown
+
+
+MODEL = Path(__file__).resolve().parents[2] / "models" / "signal-classifier" / "model.txt"
+needs_model = pytest.mark.skipif(not MODEL.is_file(), reason="models/signal-classifier is not in this checkout")
+
+
+def ook(samples: int, tone_hz: float = 2e6, bit_s: float = 250e-6, seed: int = 3) -> np.ndarray:
+    """Key-fob-like on-off keying: a tone switched by random bits, in noise."""
+    rng = np.random.default_rng(seed)
+    iq = air(samples, seed=seed).astype(np.complex128)
+    bit = int(bit_s * FS)
+    keys = np.repeat(rng.integers(0, 2, samples // bit + 1), bit)[:samples]
+    keys[: samples // 5] = 0
+    keys[-samples // 5 :] = 0
+    t = np.arange(samples) / FS
+    iq += keys * 0.4 * np.exp(2j * np.pi * tone_hz * t)
+    return iq.astype(np.complex64)
+
+
+@needs_model
+def test_radiohound_classifier_runs_on_a_capture():
+    classifier = live.RadioHoundClassifier()
+    assert "unknown" in classifier.describe()
+    samples = int(0.02 * FS)
+    rec = hackrf.capture(433.92e6, seconds=0.02, runner=FakeRadio(np.concatenate([air(SETTLE, seed=1), ook(samples)])))
+    result = live.process(live.PRESETS[1], rec, classifier)
+    # Synthetic signals are not what the model was trained on, so no class is asserted here.
+    assert result.classified and result.bursts_found >= 1 and result.bursts_found >= len(result.bursts)
+    assert all(row["class"] != "noise" for row in result.bursts)  # noise is counted, not shown
+
+
+def test_radiohound_rows_are_labelled_for_display(monkeypatch):
+    rows = [
+        {"center_frequency_hz": 433.9e6, "label": "keyfob_ook", "label_guess": "keyfob_ook", "confidence": 0.97,
+         "modulation": "OOK"},
+        {"center_frequency_hz": 2.44e9, "label": "unknown", "label_guess": "wifi", "confidence": 0.41,
+         "modulation": "unknown"},
+        {"center_frequency_hz": 915e6, "label": "noise", "label_guess": "noise", "confidence": 0.9,
+         "modulation": "unknown"},
+    ]
+    from pipeline import signal_classifier
+
+    classifier = live.RadioHoundClassifier.__new__(live.RadioHoundClassifier)
+    classifier._module, classifier.model = signal_classifier, None
+    monkeypatch.setattr(signal_classifier, "classify", lambda *args, **kwargs: [dict(r) for r in rows])
+    rec = hackrf.capture(433.92e6, seconds=0.01, runner=FakeRadio())
+    shown, found = classifier.classify(rec)
+    assert found == 3 and [r["class"] for r in shown] == ["keyfob_ook", "unknown"]
+    assert shown[0]["detail"] == "OOK" and shown[0]["band"] == "ism_433"
+    assert shown[1]["detail"] == "guess: wifi" and shown[1]["band"] == "ism_2400"
+
+
+@needs_model
+def test_cli_uses_the_radiohound_classifier_by_default(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "160")
+    samples = int(0.02 * FS)
+    rec = hackrf.capture(433.92e6, seconds=0.02, runner=FakeRadio(np.concatenate([air(SETTLE, seed=1), ook(samples)])))
+    hackrf.save_sigmf(rec, tmp_path / "saved")
+    assert live_cli.main(["--replay", str(tmp_path / "saved"), "--once"]) == 0
+    shown = capsys.readouterr().out
+    assert "RadioHound classifier" in shown and "Class" in shown

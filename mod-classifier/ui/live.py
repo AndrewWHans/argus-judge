@@ -1,10 +1,15 @@
 """One pass over a list of frequencies: record each, find its bursts, classify them.
 
-`scan` is what the app will call; `ui.live_cli` only displays its results. Each
-stop goes through `service.classify`, the Burst Router's own path (detect_bursts,
-the training front end, every model, band routing), so a live burst is treated
-exactly like a burst in an uploaded file. Without a model bank, the bursts are
-found and measured but not classified (to test the radio on its own).
+`scan` is what the app will call; `ui.live_cli` only displays its results. Two
+classifiers can name the bursts:
+
+- `RadioHoundClassifier` (the default): trained on the team's own HackRF recordings
+  (`pipeline.signal_classifier`, model in `models/signal-classifier/`).
+- `RoutedClassifier`: the mod-classifier wave 5 models through `service.classify`,
+  the Burst Router's own path (needs the `.venv-ui` environment).
+
+Without a classifier, the bursts are found and measured but not classified (to
+test the radio on its own).
 
 A source is anything with `read(frequency_hz) -> service.Recording`: the HackRF
 (`HackRFSource`) or a folder of saved recordings (`ReplaySource`).
@@ -39,6 +44,7 @@ PRESETS = (
     Stop("FM radio", 98.0e6),
     Stop("433 MHz sensors", 433.92e6),
     Stop("915 MHz ISM", 915.0e6),
+    Stop("Cellular (AWS)", 2130e6),
     Stop("Wi-Fi ch 1", 2412e6),
     Stop("Wi-Fi ch 6", 2437e6),
     Stop("Wi-Fi ch 11", 2462e6),
@@ -99,13 +105,76 @@ class ReplaySource:
         return hackrf.load_sigmf(paths[index % len(paths)])
 
 
+class RadioHoundClassifier:
+    """The signal classifier trained on the RadioHound HackRF recordings (`pipeline.signal_classifier`).
+
+    Its `classify` removes the DC offset and skips the DC spike itself, measures each
+    signal (`pipeline.signal_features`) and names it with a demo class, or "unknown"
+    below the calibrated threshold. Signals it calls noise are counted but not shown."""
+
+    name = "radiohound"
+
+    def __init__(self, path: Path | None = None):
+        from pipeline import signal_classifier
+
+        self._module = signal_classifier
+        self.model = signal_classifier.load(path) if path else signal_classifier.load()
+
+    def describe(self) -> str:
+        return f"RadioHound classifier (\"unknown\" below {self.model.meta['threshold']:.0%} confidence)"
+
+    def classify(self, rec: service.Recording) -> tuple[list[dict], int]:
+        rows = self._module.classify(self.model, rec.iq, rec.sample_rate_hz, rec.center_frequency_hz,
+                                     keep_noise=True)
+        shown = [row for row in rows if row["label_guess"] != "noise"]
+        for row in shown:
+            row["class"] = row["label"]
+            row["band"] = band_of(row["center_frequency_hz"])
+            notes = [] if row["modulation"] == self._module.UNKNOWN else [row["modulation"]]
+            if row["label"] == self._module.UNKNOWN:
+                notes.append(f"guess: {row['label_guess']}")
+            row["detail"] = ", ".join(notes)
+        return shown, len(rows)
+
+
+class RoutedClassifier:
+    """The mod-classifier wave 5 models with band routing: the Burst Router's own `service.classify`."""
+
+    name = "mod"
+
+    def __init__(self, bank: service.Bank | None = None):
+        self.bank = bank or service.load_bank()
+
+    def describe(self) -> str:
+        return "mod-classifier wave 5 (CNN, kNN, LightGBM, routed by band)"
+
+    def classify(self, rec: service.Recording) -> tuple[list[dict], int]:
+        result = service.classify(self.bank, rec)
+        for row in result["bursts"]:
+            row["detail"] = f"{row['chosen_label']}, {row['agreement']}"
+            if row.get("always_on"):
+                row["detail"] += ", always on"
+        return result["bursts"], result["bursts_found"]
+
+
+CLASSIFIERS = {"radiohound": RadioHoundClassifier, "mod": RoutedClassifier}
+
+
+class Classifier(Protocol):
+    name: str
+
+    def describe(self) -> str: ...
+
+    def classify(self, rec: service.Recording) -> tuple[list[dict], int]: ...
+
+
 @dataclass
 class StopResult:
     stop: Stop
     band: str
     spectrum_db: np.ndarray  # SPECTRUM_BINS levels in dB above the noise floor, low to high frequency
     peak_db: float
-    bursts: list[dict]  # service.classify rows, or detect_bursts dicts when not classified
+    bursts: list[dict]  # rows with class, confidence and detail, or detect_bursts dicts when not classified
     bursts_found: int
     classified: bool
     seconds: float  # wall time for recording + processing
@@ -124,12 +193,11 @@ def spectrum(iq: np.ndarray, bins: int = SPECTRUM_BINS) -> np.ndarray:
     return 10 * np.log10(np.maximum(columns, 1e-30) / floor)
 
 
-def process(stop: Stop, rec: service.Recording, bank: service.Bank | None = None) -> StopResult:
-    """Bursts (classified when a bank is given) and spectrum for one recording."""
+def process(stop: Stop, rec: service.Recording, classifier: Classifier | None = None) -> StopResult:
+    """Bursts (classified when a classifier is given) and spectrum for one recording."""
     started = time.monotonic()
-    if bank is not None:
-        result = service.classify(bank, rec)
-        bursts, found = result["bursts"], result["bursts_found"]
+    if classifier is not None:
+        bursts, found = classifier.classify(rec)
     else:
         bursts = detect_bursts(rec.iq, rec.sample_rate_hz, rec.center_frequency_hz)
         found = len(bursts)
@@ -137,17 +205,17 @@ def process(stop: Stop, rec: service.Recording, bank: service.Bank | None = None
             burst["band"] = band_of(burst["center_frequency_hz"])
     levels = spectrum(rec.iq)
     return StopResult(stop, band_of(stop.frequency_hz), levels, float(levels.max()), bursts, found,
-                      bank is not None, time.monotonic() - started, rec)
+                      classifier is not None, time.monotonic() - started, rec)
 
 
-def scan(stops: list[Stop], source: Source, bank: service.Bank | None = None,
+def scan(stops: list[Stop], source: Source, classifier: Classifier | None = None,
          on_result: Callable[[StopResult], None] | None = None) -> list[StopResult]:
     """Record and process each stop in order. `on_result` is called after each one (for a live display)."""
     results = []
     for stop in stops:
         started = time.monotonic()
         rec = source.read(stop.frequency_hz)
-        result = process(stop, rec, bank)
+        result = process(stop, rec, classifier)
         result.seconds = time.monotonic() - started
         results.append(result)
         if on_result is not None:

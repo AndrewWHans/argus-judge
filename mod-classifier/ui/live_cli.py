@@ -2,9 +2,10 @@
 
     cd mod-classifier
     ../.venv/bin/python -m ui.live_cli --no-classify --once     # radio only: one pass, then exit
-    .venv-ui/bin/python -m ui.live_cli                           # live screen, every burst classified
-    .venv-ui/bin/python -m ui.live_cli --freq 2.437G --save captures/
-    .venv-ui/bin/python -m ui.live_cli --replay captures/         # play saved recordings, no radio
+    ../.venv/bin/python -m ui.live_cli                           # live screen, RadioHound classifier
+    ../.venv/bin/python -m ui.live_cli --freq 2.437G --save captures/
+    ../.venv/bin/python -m ui.live_cli --replay captures/         # play saved recordings, no radio
+    .venv-ui/bin/python -m ui.live_cli --classifier mod          # the mod-classifier wave 5 models instead
 
 Everything shown comes from `ui.live.scan`, the function the app will call. Receive only.
 """
@@ -25,7 +26,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from ui import hackrf, live, service
+from ui import hackrf, live
 
 from pipeline.ingest import hertz  # noqa: E402  (service put the repo root on sys.path)
 
@@ -94,18 +95,15 @@ def bursts_table(results: dict[live.Stop, live.StopResult]) -> Table:
     for name in ("Frequency", "Width", "SNR", "Length", "Band"):
         table.add_column(name, justify="right" if name in ("Width", "SNR", "Length") else "left")
     if classified:
-        for name in ("Class", "Conf.", "Model", "Models"):
-            table.add_column(name)
+        for name in ("Class", "Conf.", "Detail"):
+            table.add_column(name, justify="right" if name == "Conf." else "left")
     for burst in rows[:MAX_BURST_ROWS]:
         cells = [megahertz(burst["center_frequency_hz"]), bandwidth(burst["bandwidth_hz"]), f"{burst['snr_db']:.1f} dB",
                  duration(burst), burst.get("band", "")]
         if classified:
             label = burst.get("class", "")
-            if burst.get("always_on"):
-                label += " (always on)"
-            agree = burst.get("agreement", "")
-            cells += [label, f"{burst.get('confidence', 0):.0%}", burst.get("chosen_label", ""),
-                      Text(agree, style="green" if agree == "all agree" else "yellow")]
+            cells += [Text(label, style="yellow" if label == "unknown" else "bold"),
+                      f"{burst.get('confidence', 0):.0%}", Text(burst.get("detail", ""), style="dim")]
         table.add_row(*cells)
     if not rows:
         table.add_row(Text("No burst rose above the noise floor.", style="dim"))
@@ -137,6 +135,9 @@ def parser() -> argparse.ArgumentParser:
                    "overload near strong transmitters")
     p.add_argument("--seconds", type=float, default=hackrf.SECONDS, help="seconds recorded per frequency "
                    "(default %(default)s)")
+    p.add_argument("--classifier", choices=sorted(live.CLASSIFIERS), default="radiohound",
+                   help="radiohound: trained on our HackRF recordings (default); mod: mod-classifier wave 5 "
+                   "(needs .venv-ui)")
     p.add_argument("--no-classify", action="store_true", help="find bursts only; no models (radio test)")
     p.add_argument("--once", action="store_true", help="one pass, print it and exit")
     p.add_argument("--save", type=Path, help="also save every recording here as SigMF (replay or upload to the Burst Router)")
@@ -165,16 +166,18 @@ def main(argv: list[str] | None = None) -> int:
         console.print(f"[red]{exc}[/red]")
         return 1
 
-    bank = None
+    classifier = None
     if not args.no_classify:
         try:
-            with console.status("Loading the models..."):
-                bank = service.load_bank()
+            with console.status("Loading the classifier..."):
+                classifier = live.CLASSIFIERS[args.classifier]()
         except ImportError as exc:
-            console.print(f"[red]The classifier needs the UI environment ({exc.name} is missing).[/red] Run with "
-                          "mod-classifier/.venv-ui/bin/python (see ui/README.md), or add --no-classify.")
+            hint = ("mod-classifier/.venv-ui/bin/python (see ui/README.md)" if args.classifier == "mod"
+                    else "the repo's .venv (pip install -r requirements.txt)")
+            console.print(f"[red]The {args.classifier} classifier needs {exc.name}, which is missing.[/red] "
+                          f"Run with {hint}, or add --no-classify.")
             return 1
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             console.print(f"[red]{exc}[/red]")
             return 1
 
@@ -183,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def header() -> str:
         timing = f", last pass {last_pass_s:.1f} s" if last_pass_s else ""
-        mode = "classifying every burst" if bank else "bursts only (no classifier)"
+        mode = classifier.describe() if classifier else "bursts only (no classifier)"
         return f"{radio}\nPass {passes + 1}{timing} · {mode} · Ctrl+C to stop"
 
     def record(result: live.StopResult, display: Live | None) -> None:
@@ -202,13 +205,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.once:
             with console.status("Recording..."):
-                live.scan(stops, source, bank, on_result=lambda r: record(r, None))
+                live.scan(stops, source, classifier, on_result=lambda r: record(r, None))
             console.print(screen(header(), stops, results, console.width))
             return 0
         with Live(screen(header(), stops, results, console.width), console=console, refresh_per_second=4) as display:
             while True:
                 started = time.monotonic()
-                live.scan(stops, source, bank, on_result=lambda r: record(r, display))
+                live.scan(stops, source, classifier, on_result=lambda r: record(r, display))
                 passes, last_pass_s = passes + 1, time.monotonic() - started
                 display.update(screen(header(), stops, results, console.width))
     except hackrf.HackRFError as exc:
