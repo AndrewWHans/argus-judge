@@ -2,7 +2,9 @@
 
 import { create } from "zustand";
 
-import type { LayaRole } from "@/lib/laya-files";
+import { currentProfile, siteAnswers } from "@/hooks/use-profile";
+import { readFile, scanInputs, type AddedFile, type LayaRole, type ScanSource } from "@/lib/laya-files";
+import type { RiskSummary } from "@/lib/risk";
 
 export type SiteGroup = "needs_review" | "unknown" | "expected";
 
@@ -23,6 +25,11 @@ export type SiteReport = {
     reason: string;
     check_next: string;
     protected: boolean;
+    /** Where it was heard and the band it matched (pipeline/lookup.py check); absent in older results. */
+    frequency_hz?: number | null;
+    band?: string | null;
+    /** Only on signals the classifier labelled (pipeline/context.py classifier_info). */
+    classifier?: ClassifierInfo;
   }[];
   more_flagged: number;
   /** Every signal, worst first, for the category buttons. */
@@ -30,6 +37,22 @@ export type SiteReport = {
   questions: string[];
   /** A scene's jamming assessment, when flagged: the verdict is then "Possible jamming". */
   jamming?: JammingAssessment;
+  /** The scan as risk levels (pipeline/risk.py): the report's order, counts and scan log. */
+  risk?: RiskSummary | null;
+};
+
+export type ReliabilityTier = "well_tested" | "limited" | "not_tested";
+export type RadioStatus = "supported" | "partial" | "not_supported";
+
+/** How far to trust the classifier's class for one signal (pipeline/reliability.py describe). */
+export type ClassifierInfo = {
+  signal_class: string;
+  name?: string;
+  tier: ReliabilityTier | null;
+  note: string;
+  compatibility?: { sample_rate_hz: number; radio: string | null; status: RadioStatus; reason: string };
+  /** "placeholder" for the demo files' sample classes; absent for real classifier output. */
+  source?: string;
 };
 
 export type JammingAssessment = {
@@ -68,6 +91,12 @@ export type AnalysisSummary = {
     site: { name: string; latitude?: number; longitude?: number; radius_km?: number; frequency_list?: string };
     versions: { band_table: string; site_profile: string; model: string };
   } | null;
+  /** The role the site check used (user_profiles.json id); null for a run without one. */
+  profile?: string | null;
+  /** The sign-in answers that picked the site and frequency list (site type, region). */
+  setup?: Record<string, string>;
+  /** Files added in the app that this result includes (POST /scan). */
+  added?: { recordings: string[]; knowledge: string[]; emitters: string[]; known_emitters: number };
 };
 
 export type AnalysisError = { message: string; field: LayaRole | null };
@@ -78,21 +107,34 @@ type AnalysisState = {
   /** The classification the chat currently answers from, if any. */
   summary: AnalysisSummary | null;
   error: AnalysisError | null;
-  /** The Scan button's sweep is on screen: from the click until the result, and at least SCAN_MIN_MS. */
+  /** The Scan page's pipeline view is on screen: from the click until the result, and at least SCAN_MIN_MS. */
   scanning: boolean;
   /**
    * Show the result instead of the Scan page. Starts false on every page load, even when the
    * Laya service still holds an earlier result, and lasts only for this page session.
    */
   showResult: boolean;
+  /** How long the scan view stays up at least, from the scene's pace and log (components/scan-hero.tsx). */
+  scanMinMs: number;
+  setScanMinMs: (ms: number) => void;
+  /** Play the last scan's pipeline view again, without running Laya. */
+  replay: () => Promise<void>;
   /** The scene the Scan button plays, picked in Demo controls and remembered in this browser. */
   scene: SceneName;
   setScene: (scene: SceneName) => void;
   /** Read the remembered scene; called once in the browser, after the first render. */
   restoreScene: () => void;
-  run: (knowledge: File[], data: File[]) => Promise<boolean>;
-  /** Run a built-in scene (no uploads), for the Scan button. Defaults to the picked one. */
-  scan: (scene?: SceneName) => Promise<boolean>;
+  /**
+   * Files added in the app ("Use a recording instead", "Add data"): recordings, Laya question
+   * files and lists of known emitters. They go with every scan until removed.
+   */
+  files: AddedFile[];
+  addFiles: (files: FileList | File[]) => void;
+  removeFile: (id: string) => void;
+  /** What a scan plays: the demo scene (plus any added files), or only the added recordings. */
+  source: ScanSource;
+  /** Scan with Laya and the site check, then show the report. Defaults to the last source. */
+  scan: (source?: ScanSource) => Promise<boolean>;
   /** The "See last result" link: show a result left from an earlier run. */
   showLastResult: () => void;
   clear: () => Promise<void>;
@@ -102,10 +144,11 @@ type AnalysisState = {
 };
 
 export const ANALYSIS_POLL_MS = 2000;
-/** One left-to-right pass of the scan animation (components/scan-hero.tsx). */
-export const SCAN_SWEEP_MS = 3200;
-/** The sweep stays on screen at least this long, so a fast result never makes it flash by. */
-export const SCAN_MIN_MS = SCAN_SWEEP_MS + 400;
+/**
+ * The scan view stays on screen at least this long until the scene says how long its replay
+ * takes (scanMinMs), so a fast result never cuts it short.
+ */
+export const SCAN_MIN_MS = 18000;
 
 async function pullAnalysis(set: (partial: Partial<AnalysisState>) => void): Promise<boolean> {
   const res = await fetch("/api/pipeline/context").catch(() => null);
@@ -119,17 +162,18 @@ async function pullAnalysis(set: (partial: Partial<AnalysisState>) => void): Pro
   return payload.running === true;
 }
 
-/** Shared by the Library, which starts a run, and the thread, which reflects it. */
+/** Shared by the Scan page and the report, which start scans, and the thread, which reflects them. */
 export const useAnalysis = create<AnalysisState>((set, get) => {
   /** POST to the Laya service and make the answer the current result. */
-  const submit = async (path: "classify" | "scan", makeBody: () => Promise<object>) => {
+  const submit = async (path: "scan", makeBody: () => Promise<object>) => {
     if (get().running) return false;
     set({ running: true, error: null });
     try {
       const res = await fetch(`/api/pipeline/${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(await makeBody()),
+        // The signed-in role changes what the site check expects (a ship hears marine bands).
+        body: JSON.stringify({ ...(await makeBody()), profile: currentProfile()?.id ?? null, setup: siteAnswers() }),
       });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.summary) {
@@ -159,6 +203,14 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
   error: null,
   scanning: false,
   showResult: false,
+  scanMinMs: SCAN_MIN_MS,
+  setScanMinMs: (ms) => set({ scanMinMs: ms }),
+  replay: async () => {
+    if (get().running || get().scanning || !get().summary) return;
+    set({ scanning: true, showResult: false });
+    await new Promise((resolve) => setTimeout(resolve, get().scanMinMs));
+    set({ scanning: false, showResult: true });
+  },
   scene: "campus",
   setScene: (scene) => {
     set({ scene });
@@ -177,23 +229,26 @@ export const useAnalysis = create<AnalysisState>((set, get) => {
     }
   },
 
-  run: async (knowledge, data) => {
-    const upload = async (file: File) => ({ name: file.name, text: await file.text() });
-    const ok = await submit("classify", async () => ({
-      knowledge: await Promise.all(knowledge.map(upload)),
-      data: await Promise.all(data.map(upload)),
-    }));
-    // A Library run was asked for in this session, so its result is shown.
-    if (ok) set({ showResult: true });
-    return ok;
+  files: [],
+  addFiles: (list) => {
+    const added = Array.from(list).map((file) => ({ id: crypto.randomUUID(), name: file.name, text: null, check: null, file }));
+    if (added.length === 0) return;
+    set({ files: [...get().files, ...added.map(({ file: _file, ...item }) => item)] });
+    for (const item of added) {
+      void readFile(item.file).then(({ text, check }) =>
+        set({ files: get().files.map((file) => (file.id === item.id ? { ...file, text, check } : file)) }),
+      );
+    }
   },
+  removeFile: (id) => set({ files: get().files.filter((file) => file.id !== id) }),
+  source: "scene",
 
-  scan: async (scene = get().scene) => {
+  scan: async (source = get().source) => {
     if (get().running || get().scanning) return false;
     const started = Date.now();
-    set({ scanning: true, showResult: false });
-    const ok = await submit("scan", async () => ({ scene }));
-    const left = SCAN_MIN_MS - (Date.now() - started);
+    set({ scanning: true, showResult: false, source });
+    const ok = await submit("scan", async () => scanInputs(source, get().scene, get().files));
+    const left = get().scanMinMs - (Date.now() - started);
     if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
     set({ scanning: false, showResult: ok });
     return ok;

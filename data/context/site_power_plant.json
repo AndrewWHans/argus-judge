@@ -1,0 +1,20 @@
+{
+  "name": "Power plant (demo site)",
+  "latitude": 41.703,
+  "longitude": -86.239,
+  "radius_km": 2,
+  "frequency_list": "United States (FCC / NTIA)",
+  "expected_bands": [
+    "fm_broadcast",
+    "cell_low",
+    "cell_mid",
+    "cell_25",
+    "cband_5g",
+    "ism_433",
+    "ism_915",
+    "wifi_5"
+  ],
+  "restricted": [],
+  "nearby": [],
+  "notes": "Illustration of a critical-infrastructure site, built from site.json (same coordinates and frequency list) with the bands from Andrew's judge example judge/judge/configs/site_power_plant.toml (branch AndrewWHans-judge-architecture): the plant's own 5 GHz Wi-Fi, its LoRa sensors at 902-928 MHz and 433 MHz sensors, plus phone networks and FM radio that reach any site. Inside the fence no unlisted 2.4 GHz Wi-Fi or Bluetooth is expected, and no aircraft or radar bands. Example values, not reviewed."
+}

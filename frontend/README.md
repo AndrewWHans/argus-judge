@@ -1,15 +1,15 @@
-This is the [assistant-ui](https://github.com/assistant-ui/assistant-ui) starter project for LangGraph. It ships a minimal Ollama-backed agent (`backend/agent.ts`) plus a Next.js chat UI that streams from it.
+The Argus app: it listens with a HackRF (or plays saved recordings, demo scenes and your own files), says what needs doing in plain words, ordered by risk, shows the live spectrum in detail for technical users, says how far to trust the classifier, and opens a local chat that explains it all. It is a Next.js UI on [assistant-ui](https://github.com/assistant-ui/assistant-ui), with a small LangGraph agent (`backend/agent.ts`) on Ollama.
 
-## Getting Started
+## Getting started
 
-1. Set up the pipeline's Python environment, from the repository root (see the [root README](../README.md)):
+1. Set up the pipeline's Python environment from the repository root (see the [root README](../README.md)):
 
    ```bash
    python3.12 -m venv .venv
    .venv/bin/pip install -r requirements.txt
    ```
 
-   The Laya service loads the fine-tuned checkpoint from `models/laya-rf-modes` in the repository root. **Run Laya** fails with a message naming that path when the folder is missing.
+   For the radio, `hackrf_transfer` must be on `PATH` (the `hackrf` package). Replay, demo scenes and recordings need no radio.
 
 2. Copy the env template:
 
@@ -17,75 +17,110 @@ This is the [assistant-ui](https://github.com/assistant-ui/assistant-ui) starter
    cp .env.example .env.local
    ```
 
-   Required:
-   - Ollama running locally (`ollama serve`), with the model from `OLLAMA_MODEL` already pulled. Defaults to `qwen2.5:14b` at `http://127.0.0.1:11434`. Use the same model the pipeline loads: it keeps that one in GPU memory, and a small GPU cannot hold a second.
+   - Ollama must be running (`ollama serve`) with the model named in `OLLAMA_MODEL` already pulled. The default is `qwen3:4b-instruct`.
+   - `PIPELINE_API_URL` is where the Argus service listens, `http://127.0.0.1:8000` by default.
+   - In the shell that runs the service: `ARGUS_REPLAY_DIR` picks the saved recordings for **Replay** (default `mod-classifier/captures/2026-12-02-room-night`); `ARGUS_SCAN_PACE` how long a demo scan plays (18 s); `ARGUS_POLISH=1` lets the chat model reword review cards (off by default).
 
-   Optional:
-   - `OLLAMA_HOST` / `OLLAMA_MODEL` — override the local server or model id
-   - `OLLAMA_NUM_CTX` — a larger context window for the chat
-   - `PIPELINE_API_URL` — where the Laya service listens, `http://127.0.0.1:8000` by default
-   - `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` — tracing
-   - `LANGCHAIN_API_KEY` — only needed when pointing `LANGGRAPH_API_URL` at LangGraph Platform (cloud)
-
-3. Install deps and run the web app, the LangGraph backend and the Laya service together:
+3. Install and run the web app, the agent and the Argus service together:
 
    ```bash
    npm install
    npm run dev
    ```
 
-   - `localhost:3000` — Next.js app
-   - `localhost:2024` — LangGraph dev server (serves the `agent` graph)
-   - `localhost:8000` — Laya service (`pipeline/server.py`)
+   - `localhost:3000`: the app
+   - `localhost:2024`: the LangGraph agent
+   - `localhost:8000`: the Argus service (`pipeline/server.py`)
 
-   Run them individually with `npm run dev:frontend`, `npm run dev:backend` and `npm run dev:pipeline`.
+   Run them one by one with `npm run dev:frontend`, `npm run dev:backend` and `npm run dev:pipeline`.
 
-## Using it
+## Sign-in and roles
 
-The quickest way in is **Scan the area** on the front page: it plays a built-in scene (`SCENES` in `pipeline/server.py`): **Campus sample** (17 sample campus signals), or one of Andrew's illustrative scenarios, **Normal day**, **Drone nearby** and **Jamming** (see [data/scenes/README.md](../data/scenes/README.md)). The scene is picked in **Demo controls**, a collapsible section at the bottom of the Library, or with **Shift+D** from anywhere (handy when the Library is hidden for a recording); the choice is remembered in the browser. The main screen has no picker, only a small **Demo data** badge whose tooltip names the scenario. It sweeps the spectrum while Laya and the site check run, then shows the site report. A badge says it is demo data, not a live radio. The Scan page is always what opens: after a reload it does not jump to an earlier result, but offers a **See last result** link. The sweep stays on screen for at least one full pass (`SCAN_MIN_MS` in `hooks/use-analysis.ts`), even when the result is quicker. To demo a real capture, point the scene's `data` at a file made with `python -m pipeline.ingest`.
+The first screen (logo only) asks **Who's using Argus?**: a demo sign-in, no account, nothing leaves the computer. The roles come from `data/context/user_profiles.json` (`GET /profiles`), in this order: **Commercial ship** (the entry point the team chose), **Military site survey**, and **RF expert** for technical analysts. RF expert lands on the RF expert page; the others on the Overview.
 
-During the sweep each dot is colored by the site check (red needs a closer look, amber unknown, green normal), the newest one is named as a likely match ("Looks like Wi-Fi or Bluetooth", "Possible drone", "Something on GPS", "Mystery signal"), and a **Heard so far** list grows underneath. These come from `GET /scene`, which runs the site check up front: it is plain rules, so it needs no GPU. With reduced motion turned on in the system settings, there is no sweep: all the dots and the list appear at once.
+**Set up for your team** is a short form (`components/sign-in.tsx`): the role as a chip with **Change**, the fields in sections ("Your ship", "Where you are", "Who to call"...), each marked "(optional)" with a one-line hint saying what it changes, phone fields with a format example, and a live preview of who the review cards will call ("Your cards will call: Officer of the watch → CSO → UKMTO", from `POST /contacts`; a blank phone shows "not set up yet"). **Save and start** keeps the answers; **Skip for now** goes on without them. Answers are saved in this browser (`hooks/use-profile.ts`) and sent only to the local service. Site type and region pick the site profile and frequency list (see [data/context/README.md](../data/context/README.md#what-the-sign-in-answers-change)); phone numbers never go with a scan.
 
-The scan page and the site report show where the sensor is: "Location: <site> (<lat>, <lon>) · from site profile". It always comes from the site profile (`GET /scene` and the result's `provenance`), never from the browser's location, which can go online. If any signal is on GPS, a warning says the location may be unreliable. Packets carry the same location, its source and the warning.
+`/?fresh=1` starts at sign-in with nothing saved, for a clean demo.
 
-The globe button at the top right switches the scan page, the site report and the chat between **English, Español and Français**. The choice is kept in the browser. Fixed text is translated from a dictionary in `lib/i18n.ts`, with no online service. The chat model is told the language through the run config (`configurable.language`, read in `backend/agent.ts`) and keeps all its guardrails. The detailed reason and "Next" text from `data/context/bands.csv` stay in English for now, and the report says so.
+## Navigation
 
-To use your own files instead:
+Every page but sign-in has a bar at the top (`components/nav-bar.tsx`): the eagle and **ARGUS** (back to the Overview), three links with the current one highlighted, then a live status (**Live · HackRF** while the radio receives, **Recording** while replaying, **No sensor** otherwise), the language menu (English, Español, Français) and the role chip (**Edit setup**, **Switch role**, **Sign out**). On a narrow screen the links fold into a menu button. The pages follow the URL:
 
-1. In the Library, open **Knowledge** and add a Laya questions file, such as `data/data-full.json`.
-2. Open **Data** and add observations, such as `data/observations-full.jsonl`. JSON lists and one-object-per-line files both work.
-3. Each file is checked as it is added. One that is not valid JSON, or sits in the wrong tab, says so under its name and cannot be picked.
-4. Press **Run Laya**. Chat is paused while Laya has the GPU. Only the first 100 rows of the data file are classified. Asking the chat to analyze the remaining rows, or a different number, runs Laya on that slice and summarizes it.
-5. When the Library shows **Active**, ask the chat about the result. It answers from Laya's output only, and says so when the answer is not there.
+| Page | URL | What |
+|---|---|---|
+| **Overview** | `/` | The executive view |
+| **RF expert** | `/?view=rf` | Gabriel's live monitor: "Live signals in detail, for technical users." |
+| **Reliability and data** | `/?view=data` | "Can you trust Argus here, and where did its data come from?" |
 
-Above the chat, a **site report** shows the site check at a glance: one verdict (normal / mostly normal / needs a closer look), a red-yellow-green bar, what is in the air in everyday words, the signals to look at first with what to check next, and follow-up questions built from the result. It is computed by the Laya service (`build_site_report` in `pipeline/context.py`), not by the chat model, so it appears as soon as a run finishes and always matches the numbers.
+The chat panel, live polling (`components/live-sync.tsx`), the auto-explain, the hidden demo controls and the demo badge are shared by every page (`components/app-shell.tsx`).
 
-**Package for HQ**, on the report card, saves the result as one file, `argus-packet-<site>-<date-time>.json`, so it can be carried offline (USB stick, shared drive) for further analysis. It holds the site and its coordinates, where the data came from (the demo badge for the built-in scene, so demo data is never mistaken for a real recording), the versions of the band table, site profile and model, the verdict, the counts and every signal with its reason and what to check next, worst first. A sha256 fingerprint of the contents is added; its first 8 characters show on screen. At HQ, **Open a packet** on the front page checks the fingerprint and shows the same report card under a banner naming the packet, when it was made and where. A packet whose contents were changed after it was made is refused. The fingerprint catches accidental or casual changes; it is not a signature, so it cannot prove who made the packet. Opening a packet is view-only: it does not replace this computer's result, and the chat keeps answering about that. Making and opening packets happens entirely in the browser (`lib/packet.ts`, tested with `npm test`); nothing is sent anywhere.
+## Overview
 
-**Clear**, or removing a file the result came from, drops the result. It otherwise survives a page reload, until the Laya service restarts.
+`components/overview.tsx`. A line under the title says where (ship name or site), the sea area or region, the mode, how long Argus has been listening, and how many signals. **Listen live** starts the radio (or Replay, if picked on the RF expert page); **Chat** opens the chat.
 
-## Project layout
+The report is ordered by risk (`components/site-report.tsx`, from `pipeline/risk.py`): a headline, then **Act now**, **Check soon**, **Log it** and **Normal here** with their counts (an empty level is hidden, except Normal here), over a colour bar of the same counts, and a compact frequency strip (dots only, labels on hover). While the radio listens it is fed live from `GET /live` (`pipeline/live_risk.py`) and updates as signals arrive; otherwise it comes from the last scan or recording. Each Act now and Check soon row (identical signals grouped, such as "Possible drone links at 5.78 and 5.92 GHz") has a plain line, the rough distance from signal strength when the radio measured one ("About 8 m"), and the first step of its card; **Next steps** opens the full review card in place (`components/review-card.tsx`, `POST /review`): what Argus detected, numbered steps, what it looks like, who to call with tap-to-call and email links, what to tell them with **Copy report**, and what not to do. Under the summary: "Direction: not yet. Rough distance only, from signal strength." Argus never implies a direction it does not have.
+
+**Authorised devices.** A list of known devices added with **Add data** is the ship's or site's authorised list. A Wi-Fi or Bluetooth device not on it is "Not on the ship's list" (or the site's): Check soon, Act now once it has stayed more than 10 minutes. Wi-Fi counts only when Gabriel's Wi-Fi frame detection confirms it, since the Wi-Fi rule can fire on noise. A network name or maker that matches Starlink or SpaceX adds "It looks like a Starlink router."
+
+**Without the radio.** **Start scan** plays a built-in scene (picked with **Shift+D**; the backup if the HackRF fails), and **Use a recording instead** scans your file: a data file from `python -m pipeline.ingest` or an rtl_power / hackrf_sweep CSV, optionally with a Laya questions file or a list of known emitters (`components/added-files.tsx`). The same panel opens a packet sent from the field. A scan shows the slim frequency strip (each dot appears with its signal; the newest carries the only label, such as "Possible drone · 5.78 GHz"; clicking a dot highlights it in **Heard so far**), the seven pipeline stages with "k of N" and a progress bar (`components/pipeline-view.tsx`), the growing **What Argus is thinking** log and **Heard so far** (`components/scan-hero.tsx`, paced by `lib/scan-flow.ts`). After the scan: **Replay the scan**, the step strip and the full scan log.
+
+On the report, **Add data** adds recordings or a known-devices list and **Scan again with them**; **Package for HQ** saves a fingerprinted file that starts with the same risk-ordered summary, then the plain-English findings and the scan log (`lib/packet.ts`).
+
+## RF expert
+
+Gabriel's live monitor (`components/monitor/monitor.tsx`), for technical users:
+
+1. **Controls.** Choose **Radio** (the HackRF) or **Replay** (saved recordings), then press **Listen**. The status shows "Listening" or "Replaying" and how long it has run. **Chat** opens the chat.
+2. **Banner.** The first critical alert not yet acknowledged, with its frequency, how long ago it started, and why it matters. **Acknowledge** hides it from the banner but keeps it in the list; **Ask Argus** opens the chat with the question.
+3. **Around you.** What was heard, as plain device cards.
+4. **Spectrum.** All 12 stops side by side, each a 20 MHz slice: the latest trace, a dashed max hold (**Reset hold** clears it), the noise line at 0 dB, a tick per signal heard, and a red shade on slices with an active alert. Click a slice to zoom; **← All** goes back.
+5. **Technical details**, folded away: the waterfall (one row per round, newest on top; the service keeps the last 80 rounds), what each frequency hears (the label heard most over the last 5 rounds, how sure the model was, and the rule's reference), the receiver (serial, firmware, sample rate and gain, or why it cannot be found), and **Show example alert** (or **Shift+A**), a made-up alert labelled "Example · simulated" that never reaches the chat.
+
+The alert rules live in `pipeline/live_alerts.py`. An alert never says "hostile": the classifier names a signal type and cannot judge intent.
+
+## Reliability and data
+
+`components/data-page.tsx`. **Air View** reads the current report (live, or the last scan): the verdict, the counts, every signal with its band and frequency, what the normal signals are, and the bands to watch here for the signed-in role (`GET /bands`). Then the reliability assessment and data sources check for the classifier the demo uses, Gabriel's room-trained model (`components/backend-view.tsx`, `GET /model-health`): its lab scores clean and with noise and its confidence threshold; per signal type a reliability tier, lab scores with their test counts, results at places it never trained on, what it is most often taken for, and the radio; each place worst first; the radio (HackRF One at 20 MS/s; other radios untested); the data sources (lab recordings and room recordings, real, team-recorded; no cellular IQ is stored); the known gaps; and a short note on the previous model, Odon's wave-5 classifiers. **Download table (CSV)** and **Download full report (JSON)** save it. Every number comes from `scripts/build_classifier_reliability.py`, which reads Gabriel's `models/signal-classifier/meta.json` and the result tables in `finetune/README.md`.
+
+## Chat
+
+A panel on the right (`components/chat-panel.tsx`); listening keeps running underneath. The expand button makes it full screen, and Esc closes it; the conversation is kept while it is closed. It answers only from what Argus has heard or scanned: `GET /context` (`pipeline/live_context.py` and the risk summary while listening, `pipeline/context.py` for a scan). After the first round of a session it explains by itself (`components/monitor/auto-explain.tsx`).
+
+## Layout
 
 ```
-app/                    Next.js App Router pages
-app/api/[..._path]/     proxy to the LangGraph server
-app/api/pipeline/       proxy to the Laya service
-backend/agent.ts        LangGraph graph exported as `graph`
-components/library.tsx  file upload, checks and the Run control
-components/site-report.tsx  the site report card above the chat
-components/scan-hero.tsx    the front page: Scan button and spectrum sweep
-components/language-menu.tsx  the language button, and passing the language to the chat
-hooks/use-analysis.ts   run state shared by the Library and the chat
-lib/i18n.ts             English, Spanish and French text for the scan page and site report
-lib/packet.ts           the field-to-HQ packet: build, fingerprint, open, check (tests next to it)
-components/packet.tsx   Package for HQ, Open a packet, and the opened packet view
-langgraph.json          LangGraph CLI config (graph id, node version, env file)
+app/page.tsx                    the app shell
+components/app-shell.tsx        sign-in, navigation bar, the three pages, shared chat and polling
+components/nav-bar.tsx          logo, page links, live status, language and role
+components/overview.tsx         the executive view
+components/monitor/             Gabriel's live monitor (RF expert page)
+components/data-page.tsx        Reliability and data: Air View, then backend-view.tsx
+components/sign-in.tsx          Who's using Argus? and Set up for your team
+components/site-report.tsx      the risk-ordered report, rows with Next steps, scan strip, browse by type
+components/review-card.tsx      one review card: steps, contacts, Copy report
+components/scan-hero.tsx        a scan as it happens: frequency strip, pipeline stages, log, Heard so far
+components/frequency-strip.tsx  the slim 100 MHz to 6 GHz strip
+components/added-files.tsx      Use a recording instead, Add data, the shared file list
+components/packet.tsx           Package for HQ, Open a packet
+components/live-sync.tsx        polls GET /live on every page; tells the service who is listening
+components/chat-panel.tsx       chat runtime, side panel, useAsk()
+hooks/use-live.ts               the live snapshot, hold, history, zoom, alerts
+hooks/use-analysis.ts           scans, added files and the scan source
+hooks/use-current-report.ts     the report the pages show: live or the last scan
+hooks/use-profile.ts            the signed-in role and its answers
+hooks/use-view.ts               which page, from the URL
+lib/view-url.ts                 page <-> URL, ?fresh=1 (tested)
+lib/frequency-strip.ts          strip positions and ticks (tested)
+lib/risk.ts                     risk levels, headline, log sentences (tested)
+lib/scan-flow.ts                scan pacing (tested)
+lib/backend-view.ts             reliability types and the CSV (tested)
+lib/packet.ts                   the packet (tested)
+lib/signals.ts, lib/panorama.ts live types and spectrum maths (tested)
+lib/i18n.ts                     English, Spanish and French
 ```
 
-`app/assistant.tsx` builds the runtime with `useStreamRuntime({ assistantId, apiUrl })` from `@assistant-ui/react-langchain`, which wraps `useStream` from `@langchain/react`. It uses the websocket transport: over SSE, replies never arrive in Firefox.
-
-On every turn `backend/agent.ts` reads the current result from the Laya service and puts it in the system prompt, so a new run is picked up by the next message.
+`npm test` runs `lib/*.test.ts`. `npx oxlint` is what CI runs.
 
 ## Deployment security
 
-The bundled proxy rejects browser requests marked same-site or cross-site so the local starter works without exposing `LANGCHAIN_API_KEY` to the client. For clients without Fetch Metadata, reverse proxies must preserve the public scheme and host in the request URL for the `Origin` fallback. Request-context checks are not user authentication. Before deploying with a cloud API key, require your application session in `app/api/[..._path]/route.ts` and apply a durable rate limit.
+The bundled proxy rejects browser requests marked same-site or cross-site, so the local app works without exposing `LANGCHAIN_API_KEY` to the client. Request-context checks are not user authentication. Before deploying with a cloud API key, require your application session in `app/api/[..._path]/route.ts` and apply a durable rate limit.

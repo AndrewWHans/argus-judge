@@ -5,6 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pipeline import analysis, lookup, server
+from pipeline import review as review_module
+from pipeline import trace as trace_module
 from pipeline.inputs import InputError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +24,7 @@ ROWS = [
 ]
 
 
-def fake_run(questions, observations):
+def fake_run(questions, observations, profile=None, fields=None, emitters=None):
     # Row 0 gets the first answer (Morse), every other row gets "other".
     first = next(iter(questions["mode"]["criteria"]))
     return [
@@ -53,6 +55,7 @@ def client(monkeypatch):
     monkeypatch.setattr(analysis, "run", fake_run)
     monkeypatch.setattr(server, "_active", None)
     monkeypatch.setattr(server, "_source", None)
+    monkeypatch.setattr(server, "_signals", {})
     return TestClient(server.app)
 
 
@@ -123,7 +126,7 @@ def test_clearing_the_context(client):
     assert client.get("/context").json()["active"] is False
     refused = client.post("/reclassify", json={"count": 1})
     assert refused.status_code == 400
-    assert "Library" in refused.json()["error"]
+    assert "Scan first" in refused.json()["error"]
 
 
 def test_reclassify_remaining_replaces_the_window(client):
@@ -172,7 +175,7 @@ def test_reclassify_clamps_a_count_past_the_end(client):
 def test_reclassify_without_a_run_is_a_400(client):
     response = client.post("/reclassify", json={"remaining": True})
     assert response.status_code == 400
-    assert "Library" in response.json()["error"]
+    assert "Scan first" in response.json()["error"]
 
 
 def test_reclassify_remaining_when_nothing_is_left_is_a_400(client):
@@ -336,7 +339,7 @@ def test_a_result_stands_when_the_site_profile_cannot_be_read(client, monkeypatc
 
 
 def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
-    def broken(_observations):
+    def broken(*_args, **_kwargs):
         raise FileNotFoundError("no site file")
 
     monkeypatch.setattr(server, "check_all", broken)
@@ -346,11 +349,15 @@ def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
     assert signals and all("triage" not in signal for signal in signals)
 
 
-def fake_run_with_site_check(questions, observations):
+def fake_run_with_site_check(questions, observations, profile=None, fields=None, emitters=None):
     # Laya is faked; the site check is the real one, since it decides the verdict.
     return [
-        {**row, "lookup": result}
-        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations))
+        {**row, "lookup": result, **analysis.classifier_fields(observation)}
+        for row, result, observation in zip(
+            fake_run(questions, observations),
+            lookup.check_all(observations, profile=profile, fields=fields, emitters=emitters),
+            observations,
+        )
     ]
 
 
@@ -411,3 +418,356 @@ def test_each_andrew_scene_plays_on_the_scan_page(client):
         scene = client.get("/scene", params={"name": name}).json()
         assert scene["badge"] == ANDREW
         assert len(scene["signals"]) == count
+
+
+# --- Profiles and review cards ----------------------------------------------------------
+
+
+SHIP = {"id": "commercial_ship", "fields": {"region": "US waters", "company_cso_phone": "+1 555 0100"}}
+
+
+def test_profiles_lists_the_roles_ship_first(client):
+    found = client.get("/profiles").json()["profiles"]
+    assert [entry["id"] for entry in found] == ["commercial_ship", "military_site_survey", "rf_expert"]
+    assert [entry["label"] for entry in found] == ["Commercial ship", "Military site survey", "RF expert"]
+    assert [field["id"] for field in found[1]["setup_fields"]][:2] == ["site_type", "region"]
+    assert "contacts_in_order" not in found[0]
+    assert [entry["lands_on"] for entry in found] == ["overview", "overview", "rf"]
+
+
+def test_review_card_for_the_drone_scene(scene_client):
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    res = scene_client.post("/review", json={"signal_id": "d3", "profile": SHIP})
+    assert res.status_code == 200
+    card = res.json()["card"]
+    assert (card["review_id"], card["urgency"]["label"]) == ("unexpected_drone_link", "Act now")
+    assert [contact["id"] for contact in card["contacts"]] == ["ship_master", "company_cso", "navcen"]
+    assert card["contacts"][1]["phone"] == "+1 555 0100"
+    assert "Position: Notre Dame" in card["report_text"]
+
+
+def test_review_card_for_the_jamming_assessment(scene_client):
+    scene_client.post("/scan", json={"scene": "jamming"})
+    card = scene_client.post(
+        "/review", json={"signal_id": "jamming", "profile": {"id": "military_site_survey"}}
+    ).json()["card"]
+    assert card["review_id"] == "possible_jamming"
+    assert card["contacts"][1]["status"] == "not_set_up"
+
+
+def test_a_ship_scan_expects_marine_bands_and_records_the_profile(scene_client):
+    summary = scene_client.post("/scan", json={"scene": "normal", "profile": "commercial_ship"}).json()["summary"]
+    assert summary["profile"] == "commercial_ship"
+    again = scene_client.post("/reclassify", json={"count": 1}).json()["summary"]
+    assert again["profile"] == "commercial_ship"
+
+
+def test_scene_takes_the_profile(client):
+    assert client.get("/scene", params={"profile": "commercial_ship"}).status_code == 200
+    res = client.get("/scene", params={"profile": "pirate"})
+    assert (res.status_code, res.json()["field"]) == (400, "profile")
+
+
+def test_an_unknown_profile_cannot_scan(client):
+    res = client.post("/scan", json={"scene": "drone", "profile": "pirate"})
+    assert res.status_code == 400 and "Known profiles" in res.json()["error"]
+
+
+def test_review_needs_a_result(client):
+    res = client.post("/review", json={"signal_id": "d3", "profile": SHIP})
+    assert res.status_code == 400
+
+
+def test_review_of_an_expected_or_missing_signal_is_a_404(scene_client):
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    assert scene_client.post("/review", json={"signal_id": "d1", "profile": SHIP}).status_code == 404
+    assert scene_client.post("/review", json={"signal_id": "zz", "profile": SHIP}).status_code == 404
+
+
+def test_review_as_another_role_than_the_scan_is_a_409(scene_client):
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    res = scene_client.post("/review", json={"signal_id": "d3", "profile": {"id": "military_site_survey"}})
+    assert res.status_code == 409
+
+
+def test_a_malformed_review_request_is_a_400(client):
+    res = client.post("/review", json={"signal_id": "d3"})
+    assert res.status_code == 400 and "profile" in res.json()["error"]
+
+
+def test_polish_falls_back_when_ollama_is_offline(scene_client, monkeypatch):
+    def offline(_prompt, _timeout):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(review_module, "_ask_model", offline)
+    scene_client.post("/scan", json={"scene": "drone", "profile": "commercial_ship"})
+    plain = scene_client.post("/review", json={"signal_id": "d3", "profile": SHIP}).json()["card"]
+    tried = scene_client.post("/review", json={"signal_id": "d3", "profile": SHIP, "polish": True}).json()["card"]
+    assert tried == plain
+
+
+def test_clearing_forgets_the_review_facts(scene_client):
+    scene_client.post("/scan", json={"scene": "drone"})
+    scene_client.delete("/context")
+    assert server._signals == {}
+
+
+# --- Sign-in answers and the pipeline trace ---------------------------------------------
+
+PLANT = "Critical infrastructure (power, water, comms)"
+
+
+def test_scan_uses_the_site_answers_only(scene_client):
+    setup = {"site_type": PLANT, "region": "Europe", "team_leader_phone": "+1 555"}
+    summary = scene_client.post(
+        "/scan", json={"scene": "normal", "profile": "military_site_survey", "setup": setup}
+    ).json()["summary"]
+    assert summary["setup"] == {"site_type": PLANT, "region": "Europe"}
+    assert summary["provenance"]["site"]["name"] == "Power plant (demo site), Europe"
+    assert "site_power_plant.json" in summary["provenance"]["versions"]["site_profile"]
+    # A power plant does not expect 2.4 GHz Wi-Fi.
+    assert summary["site_report"]["counts"]["expected"] == 0
+    again = scene_client.post("/reclassify", json={"count": 2}).json()["summary"]
+    assert again["setup"] == summary["setup"]
+
+
+def test_scene_signals_carry_a_seven_stage_trace(client):
+    scene = client.get("/scene", params={"name": "drone", "profile": "commercial_ship", "region": "Baltic"}).json()
+    assert scene["location"]["name"].endswith("Baltic")
+    for signal in scene["signals"]:
+        assert list(signal["trace"]["stages"]) == list(trace_module.STAGES)
+    flagged = next(signal for signal in scene["signals"] if signal["id"] == "d3")
+    assert flagged["trace"]["stages"]["act"]["card"]["review_id"] == "unexpected_drone_link"
+
+
+def test_scene_without_a_profile_has_traces_but_no_cards(client):
+    scene = client.get("/scene", params={"name": "drone"}).json()
+    assert all(signal["trace"]["stages"]["act"]["card"] is None for signal in scene["signals"])
+
+
+def test_post_scene_puts_the_users_phones_on_the_cards(client):
+    fields = {"region": "US waters", "company_cso_phone": "+1 555 0100"}
+    scene = client.post("/scene", json={"name": "drone", "profile": "commercial_ship", "fields": fields}).json()
+    card = next(signal for signal in scene["signals"] if signal["id"] == "d3")["trace"]["stages"]["act"]["card"]
+    assert card["contacts"][1]["phone"] == "+1 555 0100"
+
+
+def test_the_jamming_scene_traces_the_assessment_last(client):
+    scene = client.get("/scene", params={"name": "jamming", "profile": "military_site_survey"}).json()
+    stages = scene["jamming"]["trace"]["stages"]
+    assert stages["detect"]["noise_rise_db"] == 18.0
+    assert stages["act"]["card"]["review_id"] == "possible_jamming"
+    assert len(scene["signals"]) == 1
+
+
+# --- Risk summary and pacing ---------------------------------------------------------------
+
+
+def test_a_scan_result_carries_the_risk_summary(scene_client):
+    report = scene_client.post("/scan", json={"scene": "drone", "profile": "military_site_survey"}).json()["summary"][
+        "site_report"
+    ]
+    found = report["risk"]
+    assert {entry["level"]: entry["count"] for entry in found["levels"]} == {"urgent": 1, "soon": 0, "log": 0, "normal": 3}
+    assert found["rows"]["urgent"][0]["title"] == "Possible drone link at 2.442 GHz"
+    assert found["log"][-1]["key"] == "log.done"
+
+
+def test_the_jamming_result_counts_the_assessment_once(scene_client):
+    found = scene_client.post("/scan", json={"scene": "jamming"}).json()["summary"]["site_report"]["risk"]
+    assert [row["title"] for row in found["rows"]["urgent"]] == ["Possible jamming across 902-928 MHz"]
+
+
+def test_scene_gives_the_same_risk_summary_and_its_pace(client, monkeypatch):
+    scene = client.get("/scene", params={"name": "drone", "profile": "military_site_survey"}).json()
+    assert scene["pace_s"] == 18.0
+    assert scene["risk"]["levels"][0] == {"level": "urgent", "count": 1}
+    monkeypatch.setenv("ARGUS_SCAN_PACE", "25")
+    assert client.get("/scene").json()["pace_s"] == 25.0
+
+
+@pytest.mark.parametrize(("value", "expected"), [("1", 3.0), ("500", 120.0), ("soon", 18.0), ("6.5", 6.5)])
+def test_the_scan_pace_is_kept_sensible(monkeypatch, value, expected):
+    monkeypatch.setenv("ARGUS_SCAN_PACE", value)
+    assert server.scan_pace_s() == expected
+
+
+# --- Setup preview and uploads --------------------------------------------------------------
+
+
+def preview(client, profile, fields):
+    found = client.post("/contacts", json={"profile": profile, "fields": fields}).json()["contacts"]
+    return [(contact["short"], contact["status"]) for contact in found]
+
+
+def test_the_military_preview_calls_team_leader_then_s6(client):
+    assert preview(client, "military_site_survey", {}) == [("Team leader", "not_set_up"), ("S6", "not_set_up")]
+    assert preview(client, "military_site_survey", {"team_leader_phone": "+1 555 0101"}) == [
+        ("Team leader", "ok"),
+        ("S6", "not_set_up"),
+    ]
+
+
+def test_the_ship_preview_follows_the_sea_area_and_flag(client):
+    gulf = "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf"
+    assert preview(client, "commercial_ship", {"region": gulf, "company_cso_phone": "+44 20 7946 0000"}) == [
+        ("Officer of the watch", "on_board"),
+        ("CSO", "ok"),
+        ("UKMTO", "ok"),
+        ("NATO Shipping Centre", "ok"),
+    ]
+    assert [short for short, _ in preview(client, "commercial_ship", {"region": "Baltic", "flag": "USA"})] == [
+        "Officer of the watch",
+        "CSO",
+        "NATO Shipping Centre",
+        "NAVCEN",
+    ]
+
+
+def test_the_preview_refuses_an_unknown_role(client):
+    assert client.post("/contacts", json={"profile": "pirate"}).status_code == 400
+
+
+def test_profiles_give_the_setup_sections_in_field_order(client):
+    found = {entry["id"]: entry for entry in client.get("/profiles").json()["profiles"]}
+    assert [section["title"] for section in found["commercial_ship"]["setup_sections"]] == [
+        "Your ship",
+        "Where you are",
+        "Who to call",
+    ]
+    for entry in found.values():
+        listed = [field for section in entry["setup_sections"] for field in section["fields"]]
+        assert sorted(listed) == sorted(field["id"] for field in entry["setup_fields"])
+        assert all(field["hint"] for field in entry["setup_fields"])
+
+
+RECORDING = {"name": "my-capture.jsonl", "text": "\n".join(json.dumps(row) for row in ROWS)}
+EMITTERS = {"name": "known.json", "text": json.dumps([{"name": "Ham club repeater", "low_mhz": 14.2, "high_mhz": 14.25}])}
+
+
+def test_a_recording_alone_is_scanned_with_the_built_in_questions(scene_client):
+    summary = scene_client.post("/scan", json={"scene": None, "data": [RECORDING]}).json()["summary"]
+    assert summary["observations"] == 2
+    assert summary["data_name"] == "my-capture.jsonl"
+    assert summary["knowledge_name"] == "data-full.json"
+    assert "scene" not in summary  # not a demo: no demo badge
+    assert summary["added"]["recordings"] == ["my-capture.jsonl"]
+    # The chat reads the same result.
+    assert "my-capture.jsonl" in scene_client.get("/context").json()["context"]
+
+
+def test_added_recordings_and_emitters_join_the_scene(scene_client):
+    summary = scene_client.post(
+        "/scan", json={"scene": "drone", "data": [RECORDING], "emitters": [EMITTERS]}
+    ).json()["summary"]
+    assert summary["observations"] == 4 + 2
+    assert summary["scene"]["name"] == "drone"
+    assert summary["added"] == {
+        "recordings": ["my-capture.jsonl"],
+        "knowledge": [],
+        "emitters": ["known.json"],
+        "known_emitters": 1,
+    }
+    known = [item for item in summary["site_report"]["signals"] if item["title"] == "Known at this site"]
+    assert [item["id"] for item in known] == ["1"]  # 14.23 MHz matches the repeater
+    # A later slice keeps the known emitters.
+    again = scene_client.post("/reclassify", json={"count": 6}).json()["summary"]["site_report"]["signals"]
+    assert any(item["title"] == "Known at this site" for item in again)
+
+
+def test_uploaded_questions_replace_the_built_in_ones(scene_client):
+    knowledge = {"name": "my-questions.json", "text": json.dumps(QUESTIONS)}
+    summary = scene_client.post("/scan", json={"scene": None, "data": [RECORDING], "knowledge": [knowledge]}).json()[
+        "summary"
+    ]
+    assert summary["knowledge_name"] == "my-questions.json"
+
+
+def test_a_sweep_csv_can_be_scanned(scene_client):
+    from tests.test_sweep import rtl_power_lines
+
+    sweep = {"name": "sweep.csv", "text": rtl_power_lines(3, signals=[(91.4e6, 91.6e6, -30, None)])}
+    summary = scene_client.post("/scan", json={"scene": None, "data": [sweep]}).json()["summary"]
+    assert summary["observations"] == 1
+    assert summary["site_report"]["signals"][0]["kind"] == "Radio stations"
+
+
+def test_scene_previews_an_uploaded_recording(client):
+    scene = client.post("/scene", json={"name": None, "data": [RECORDING], "profile": "military_site_survey"}).json()
+    assert [signal["id"] for signal in scene["signals"]] == ["0", "1"]
+    assert scene["badge"] is None and scene["risk"]["levels"]
+    assert scene["title"].startswith("Notre Dame")
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({"scene": None}, "data"),
+        ({"scene": None, "data": [{"name": "bad.json", "text": "{oops"}]}, "data"),
+        ({"scene": "drone", "emitters": [{"name": "bad.json", "text": "[]"}]}, "emitters"),
+    ],
+)
+def test_bad_uploads_say_which_file_is_wrong(client, body, field):
+    res = client.post("/scan", json=body)
+    assert res.status_code == 400
+    assert res.json()["field"] == field
+
+def test_model_health_returns_the_class_table_and_radios(client):
+    res = client.get("/model-health")
+    assert res.status_code == 200
+    data = res.json()
+    found = data["reliability"]
+    assert found["model"]["path"] == "models/signal-classifier/"
+    assert found["classes"]["bluetooth"]["tier"] == "well_tested"
+    assert {radio["id"] for radio in data["radios"]["radios"]} == {"hackrf_one"}
+    assert found["headline"]["lab_stress_accuracy"] == 0.851
+    assert found["previous_model"]["window_accuracy"] == 0.9144
+    assert data["known_issues"]["source"].startswith("Gabriel's PR #17 notes")
+
+
+def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):
+    def fake_run_keeping_classifier(questions, observations, profile=None, fields=None, emitters=None):
+        return [
+            {**row, "lookup": result, **analysis.classifier_fields(observation)}
+            for row, result, observation in zip(
+                fake_run(questions, observations), lookup.check_all(observations), observations
+            )
+        ]
+
+    monkeypatch.setattr(analysis, "run", fake_run_keeping_classifier)
+    data = [
+        {
+            "id": 0,
+            "center_frequency_hz": 2437000000,
+            "bandwidth_hz": 20000000,
+            "modulation": "unknown",
+            "signal_class": "bluetooth",
+            "sample_rate_hz": 20e6,
+        },
+        {"id": 1, "center_frequency_hz": 2441000000, "bandwidth_hz": 1000000, "modulation": "unknown"},
+    ]
+    summary = client.post("/classify", json=body(data=json.dumps(data))).json()["summary"]
+    signals = {item["id"]: item for item in summary["site_report"]["signals"]}
+    assert signals["0"]["classifier"]["tier"] == "well_tested"
+    assert "classifier" not in signals["1"]
+    assert "Signal classifier" in client.get("/context").json()["context"]
+
+
+def test_demo_scan_marks_its_classes_as_placeholders(scene_client):
+    signals = scene_client.post("/scan", json={"scene": "campus"}).json()["summary"]["site_report"]["signals"]
+    classified = [item for item in signals if "classifier" in item]
+    assert classified, "the campus demo should carry sample classes"
+    assert all(item["classifier"]["source"] == "placeholder" for item in classified)
+    by_id = {item["id"]: item for item in signals}
+    assert by_id["0"]["classifier"]["signal_class"] == "wifi"
+    assert by_id["6"]["classifier"]["signal_class"] == "gnss_jammer"
+    assert "sample class for the demo" in scene_client.get("/context").json()["context"]
+
+
+def test_bands_lists_what_to_watch_at_this_site(client):
+    res = client.get("/bands")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["site"] == lookup.load_site()["name"]
+    assert data["bands"][0]["priority"] in ("restricted", "any_signal")
+    assert {"id", "name", "low_hz", "high_hz", "priority", "why"} <= set(data["bands"][0])

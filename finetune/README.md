@@ -283,6 +283,86 @@ The data is **one generator, one HackRF, one signal at a time, in a lab channel*
 - `spectral_peak_db` (in-band peak over mean) measures the shape of the spectrum, but for narrow signals it rises with SNR.
 - No recording from the demo room exists yet. Set the threshold during rehearsal (`documentation/live-demo-plan.md`, step 7).
 
+### Checking it on our own recordings
+
+Recordings from a real room have no labels: nobody controls what is on the air. Some
+signals can still be named reliably from where they sit and what they look like,
+because the spectrum is allocated by regulation. `pipeline/signal_rules.py` gives those
+**reference labels**, for validation only; the model is never replaced by them.
+
+| Rule class | Fires when |
+|---|---|
+| `fm_broadcast` | 88–108 MHz, 50–300 kHz wide, present across the whole capture |
+| `cellular` | a US downlink band (729–768, 1930–1995, 2110–2200 MHz), ≥ 1.4 MHz wide, flat spectrum, whole capture |
+| `wifi` | **off for now** (`WIFI_RULE_ENABLED`): ≥ 15 MHz wide, centred on a Wi-Fi channel, flat spectrum. On the overnight recording it fired on the window's noise floor (noise is flat too), never on a clear Wi-Fi frame |
+| `bluetooth` | BLE advertising: within 0.5 MHz of 2402/2426/2480 MHz, ≤ 2.5 MHz wide, pulses ≤ 0.5 ms |
+| `keyfob_ook` | 433 MHz band, ≤ 200 kHz wide, several pulses, duty < 0.8 |
+| `carrier` | on the radio's own spur list (`ui.live_cli --find-spurs`) |
+| `noise` | SNR < 3 dB |
+
+"Flat spectrum" (flatness ≥ 0.8, peak ≤ 5 dB above the in-band mean) is what OFDM looks
+like. Without it, the Wi-Fi rule fired on "wide" detections that were really
+Bluetooth packets and clicks merged in time by the detector; the audit pictures showed
+it. Everything else stays unlabelled and is not scored.
+
+```bash
+python -m finetune.validate_rules mod-classifier/captures/<folder> [more folders]
+mod-classifier/.venv-ui/bin/python -m finetune.validate_rules <folder> --audit 8   # + pictures (matplotlib)
+```
+
+It writes `<folder>/validation.jsonl` (one row per detection: measurements, rule label,
+model prediction) and prints coverage, accuracy per rule class, a confusion table,
+accuracy against the "unknown" threshold (with a suggestion; `meta.json` is not
+edited), the most confidently wrong cases, and what the model calls the unlabelled
+detections. **Look at the `--audit` pictures before trusting the numbers.**
+
+Bedroom, overnight 2026-12-02 (9.5 h, 4,872 recordings, 6,789 detections, 33% labelled;
+audit pictures checked):
+
+| Rule class | n | Model guess right | Right when it answers |
+|---|---|---|---|
+| bluetooth (BLE advertising) | 539 | 89% | 97% |
+| fm_broadcast | 448 | 73% (else mostly `bluetooth`) | 75% |
+| cellular (LTE downlink) | 43 | 21% (mostly `wifi`, at 0.99–1.00) | 12% |
+| noise (SNR < 3 dB) | 1,231 | 45% | 74% |
+
+On the detections the live screen shows (SNR ≥ 3 dB), accuracy is 80–88% at every
+threshold from 0.3 to 0.9: the remaining errors are confident (LTE as `wifi`, FM as
+`bluetooth`), so the threshold cannot remove them. That needs room recordings in
+training.
+
+### Training on room recordings
+
+Rule-labelled detections from our own recordings join the training set
+(`finetune/room_dataset.py`; Wi-Fi is not among them while its rule is off). Each place
+is scored by a model trained on the lab view plus the *other* places, next to the
+lab-only model, so the numbers are never measured on a place the model trained on:
+
+```bash
+python -m finetune.room_dataset mod-classifier/captures/2026-12-02-{room-night,classroom,library}
+ARGUS_TRAIN_THREADS=6 python -W ignore -m finetune.train_classifier --views clean,no_rate
+```
+
+`ARGUS_TRAIN_THREADS` (and `--workers` on the dataset builders) keep the computer usable
+while it trains; at 6 workers the whole run, lab views included, takes about 25 minutes.
+
+Result on 2026-12-02 (2,473 room detections: bedroom overnight, classroom, library):
+
+| Held-out place | Class | n | Lab only | Lab + other places |
+|---|---|---|---|---|
+| bedroom | BLE | 539 | 90.7% | 98.0% |
+| bedroom | FM | 448 | 69.2% | 88.6% |
+| bedroom | LTE | 43 | 14.0% | 37.2% |
+| bedroom | noise | 1,231 | 41.3% | 72.0% |
+| library | LTE | 20 | 10.0% | 50.0% |
+| library | FM | 34 | 5.9% | 14.7% |
+| library | noise | 101 | 3.0% | 44.6% |
+| classroom | BLE | 19 | 73.7% | 100% |
+
+The lab test groups did not move (clean 99.0%, stress 85.1%), and the threshold is now
+0.52. This model is the one shipped. LTE and FM at a new place are still weak: there
+are only two LTE carriers and mostly one FM station in the data.
+
 ## Files
 
 | File | Purpose |

@@ -1,6 +1,7 @@
 """Turn Laya's answers into the text the chat model answers from."""
 
 from pipeline.lookup import EXPECTED, GROUPS, MYSTERY, REVIEW, UNKNOWN
+from pipeline.reliability import describe as describe_class
 
 LOW_CONFIDENCE = 0.5
 MAX_LOW_CONFIDENCE = 20
@@ -55,7 +56,71 @@ def _jamming_signal(jamming):
         "reason": reason,
         "check_next": JAMMING_NEXT,
         "protected": False,
+        "frequency_hz": None,
+        "band": f"{band['min_hz'] / 1e6:g}-{band['max_hz'] / 1e6:g} MHz" if band.get("min_hz") and band.get("max_hz") else None,
     }
+
+
+def classifier_info(row):
+    """How far to trust the signal classifier's class for this row, or None if it has no class.
+
+    Tier and note always; radio compatibility too when the capture's sample rate is known.
+    A placeholder class (demo files) is marked with source "placeholder".
+    """
+    info = describe_class(row.get("signal_class"), row.get("sample_rate_hz"))
+    if info and row.get("class_source"):
+        info["source"] = row["class_source"]
+    return info
+
+
+def _signal_entry(row):
+    lookup = row["lookup"]
+    entry = {
+        "id": str(row["id"]),
+        "group": lookup["triage"],
+        "title": lookup["title"],
+        "kind": lookup["kind"],
+        "reason": lookup["reason"],
+        "check_next": lookup["check_next"],
+        "protected": lookup["protected"],
+        # Where it was heard and the band it matched, for the Data page (absent in older results).
+        "frequency_hz": lookup.get("frequency_hz"),
+        "band": lookup.get("band"),
+    }
+    # Only rows the classifier labelled get this; every other row stays exactly as before.
+    info = classifier_info(row)
+    if info:
+        entry["classifier"] = info
+    return entry
+
+
+def _classifier_section(rows):
+    """For the chat model: per class the classifier named, how far to trust it, and the radio check."""
+    seen = {}
+    for row in rows:
+        info = classifier_info(row)
+        if info:
+            seen.setdefault(info["signal_class"], {"info": info, "ids": []})["ids"].append(str(row["id"]))
+    if not seen:
+        return []
+    lines = [
+        "",
+        "Signal classifier: some signals also carry a class from a separate classifier that reads the raw "
+        "recording. How far to trust each class (from its test results), as class (signals): how tested; note; radio",
+    ]
+    for name, found in seen.items():
+        info = found["info"]
+        tested = (info.get("tier") or "no tier").replace("_", " ")
+        radio = ""
+        if "compatibility" in info:
+            radio = f" Radio: {info['compatibility']['status'].replace('_', ' ')}. {info['compatibility']['reason']}"
+        sample = " This is a sample class for the demo, not a classifier result." if info.get("source") == "placeholder" else ""
+        lines.append(f"- {name} ({', '.join(found['ids'])}): {tested}. {info['note']}{radio}{sample}")
+    lines.append(
+        "When you mention a class, say how well tested it is in plain words. A limited or not tested class "
+        "is a hint, not a finding."
+    )
+    return lines
 
 
 def build_site_report(rows, jamming=None):
@@ -105,33 +170,11 @@ def build_site_report(rows, jamming=None):
         (row for row in checked if row["lookup"]["triage"] != EXPECTED),
         key=lambda row: GROUPS.index(row["lookup"]["triage"]),
     )
-    flagged = [
-        {
-            "id": str(row["id"]),
-            "group": row["lookup"]["triage"],
-            "title": row["lookup"]["title"],
-            "kind": row["lookup"]["kind"],
-            "reason": row["lookup"]["reason"],
-            "check_next": row["lookup"]["check_next"],
-            "protected": row["lookup"]["protected"],
-        }
-        for row in flagged_rows[:MAX_REPORT_FLAGGED]
-    ]
+    flagged = [_signal_entry(row) for row in flagged_rows[:MAX_REPORT_FLAGGED]]
 
     # Every signal, worst first, so the dashboard can open any category on demand.
     ordered = sorted(checked, key=lambda row: GROUPS.index(row["lookup"]["triage"]))
-    signals = [
-        {
-            "id": str(row["id"]),
-            "group": row["lookup"]["triage"],
-            "title": row["lookup"]["title"],
-            "kind": row["lookup"]["kind"],
-            "reason": row["lookup"]["reason"],
-            "check_next": row["lookup"]["check_next"],
-            "protected": row["lookup"]["protected"],
-        }
-        for row in ordered
-    ]
+    signals = [_signal_entry(row) for row in ordered]
 
     titles = {row["lookup"]["title"] for row in flagged_rows}
     kinds_flagged = {row["lookup"]["kind"] for row in flagged_rows}
@@ -278,6 +321,7 @@ def build_context(names, questions, rows, total, offset=0, jamming=None):
             choice, confidence = row["answers"][name]
             lines.append(f"- {row['id']}: {choice} at {confidence:.2f}; {row['state']}")
     lines += _site_check(rows, jamming)
+    lines += _classifier_section(rows)
     return "\n".join(lines)
 
 

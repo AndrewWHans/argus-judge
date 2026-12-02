@@ -8,6 +8,8 @@
  * way; it is not a signature, so it cannot prove who made the packet.
  */
 import type { AnalysisSummary, JammingAssessment, SiteGroup, SiteReport } from "@/hooks/use-analysis";
+import { translate, type MessageKey } from "./i18n";
+import { headline, LEVEL_LABEL, logText, type Level, type RiskRow, type RiskSummary } from "./risk";
 
 export const PACKET_VERSION = "0.1";
 const GROUPS: SiteGroup[] = ["needs_review", "unknown", "expected"];
@@ -44,9 +46,25 @@ export function locationFromSummary(summary: AnalysisSummary): SensorLocation | 
   return name ? { name, source: "site_profile" } : null;
 }
 
+/** The risk-ordered summary at the top of a packet, in English (lib/risk.ts). */
+export type PacketSummary = {
+  headline: string;
+  levels: { level: Level; label: string; count: number }[];
+  act_now: { title: string; line: string; first_step: string }[];
+  check_soon: { title: string; line: string; first_step: string }[];
+  log_it: string | null;
+  normal_here: string;
+};
+
 export type PacketBody = {
   packet_version: typeof PACKET_VERSION;
   created_at: string;
+  /** Read first: the same risk-ordered summary as the report. Packets made before it have none. */
+  summary?: PacketSummary;
+  /** Every finding in plain English, most urgent first. */
+  findings?: string[];
+  /** The scan log, in order. */
+  scan_log?: string[];
   site: { name: string; latitude?: number; longitude?: number; radius_km?: number; frequency_list?: string };
   /** The sensor's location and where it came from, plus whether GPS interference was seen. */
   location?: SensorLocation & { gps_interference_nearby: boolean };
@@ -58,6 +76,8 @@ export type PacketBody = {
   signals: PacketSignal[];
   /** A flagged jamming assessment (the band as a whole), when the result has one. */
   jamming?: JammingAssessment;
+  /** The risk summary itself, so an opened packet shows the same report. */
+  risk?: RiskSummary;
 };
 
 export type Packet = PacketBody & { fingerprint: { algorithm: "sha256"; value: string } };
@@ -97,9 +117,12 @@ export function packetBody(summary: AnalysisSummary, createdAt: Date): PacketBod
       protected: item.protected,
     }));
   const location = locationFromSummary(summary) ?? { name: report.site, source: "site_profile" as const };
+  const risk = report.risk ?? undefined;
   return {
     packet_version: PACKET_VERSION,
     created_at: createdAt.toISOString(),
+    // Written in this order, so whoever opens the file reads the summary first.
+    ...(risk ? riskSections(risk, Boolean(report.jamming?.flagged)) : {}),
     site: found?.site ?? { name: report.site },
     location: { ...location, gps_interference_nearby: hasGpsInterference(signals) },
     data_source: summary.scene?.badge ?? `Files: ${summary.data_name}`,
@@ -112,7 +135,33 @@ export function packetBody(summary: AnalysisSummary, createdAt: Date): PacketBod
     counts: report.counts,
     signals,
     ...(report.jamming?.flagged ? { jamming: report.jamming } : {}),
+    ...(risk ? { risk } : {}),
   };
+}
+
+const en = (key: MessageKey, vars?: Record<string, string | number>) => translate("en", key, vars);
+
+/** The summary, findings and scan log at the top of a packet, in English. */
+export function riskSections(risk: RiskSummary, jammed: boolean): Pick<PacketBody, "summary" | "findings" | "scan_log"> {
+  const row = (item: RiskRow) => ({ title: item.title, line: item.line, first_step: item.first_step });
+  const logCount = risk.log_group.count;
+  const summary: PacketSummary = {
+    headline: headline(risk, "en", jammed),
+    levels: risk.levels.map((entry) => ({ level: entry.level, label: en(LEVEL_LABEL[entry.level]), count: entry.count })),
+    act_now: risk.rows.urgent.map(row),
+    check_soon: risk.rows.soon.map(row),
+    log_it: logCount ? en(logCount === 1 ? "risk.logRow.one" : "risk.logRow.other", { n: logCount }) : null,
+    normal_here: risk.normal.count
+      ? en("risk.normalLine", { kinds: risk.normal.kinds.map((entry) => entry.kind).join(", ") })
+      : en("risk.noNormal"),
+  };
+  const findings = [
+    ...[...risk.rows.urgent, ...risk.rows.soon].map(
+      (item) => `${en(LEVEL_LABEL[item.level])}: ${item.title}. ${item.line} First: ${item.first_step}`,
+    ),
+    ...risk.log_group.signals.map((item) => `${en("review.log")}: ${item.title || item.kind}. ${item.line}`),
+  ];
+  return { summary, findings, scan_log: risk.log.map((event) => logText(event, "en")) };
 }
 
 export async function sealPacket(body: PacketBody): Promise<Packet> {
@@ -185,6 +234,26 @@ function isJammingOrMissing(value: unknown) {
   );
 }
 
+/** Packets made before risk levels have none; a present one must have the parts the report reads. */
+function isRiskOrMissing(value: unknown) {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object") return false;
+  const risk = value as Record<string, unknown>;
+  const rows = risk.rows as Record<string, unknown> | undefined;
+  return (
+    Array.isArray(risk.levels) &&
+    Array.isArray(risk.signals) &&
+    Array.isArray(risk.tiles) &&
+    Array.isArray(risk.log) &&
+    !!rows &&
+    Array.isArray(rows.urgent) &&
+    Array.isArray(rows.soon) &&
+    !!risk.log_group &&
+    !!risk.normal &&
+    !!risk.steps
+  );
+}
+
 /** Check a packet's shape and fingerprint. A packet that fails either is not shown. */
 export async function openPacket(text: string): Promise<OpenResult> {
   let parsed: unknown;
@@ -211,6 +280,7 @@ export async function openPacket(text: string): Promise<OpenResult> {
   const valid =
     isLocationOrMissing(body.location) &&
     isJammingOrMissing(body.jamming) &&
+    isRiskOrMissing(body.risk) &&
     (body.signals as unknown[]).every(isSignal) &&
     !!counts &&
     GROUPS.every((group) => isCount(counts[group])) &&
@@ -248,5 +318,6 @@ export function reportFromPacket(packet: Packet): SiteReport {
     signals: packet.signals,
     questions: [],
     ...(packet.jamming ? { jamming: packet.jamming } : {}),
+    ...(packet.risk ? { risk: packet.risk } : {}),
   };
 }

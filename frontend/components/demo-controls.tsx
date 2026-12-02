@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FC } from "react";
-import { ChevronDownIcon, FlaskConicalIcon, XIcon } from "lucide-react";
+import { FlaskConicalIcon, XIcon } from "lucide-react";
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { SCENES, useAnalysis, type SceneName } from "@/hooks/use-analysis";
 import { useT } from "@/lib/i18n";
@@ -40,27 +39,6 @@ const SceneChoices: FC<{ name: string; autoFocus?: boolean }> = ({ name, autoFoc
         </label>
       ))}
     </fieldset>
-  );
-};
-
-/** Collapsible "Demo controls" at the bottom of the Library. */
-export const DemoControlsSection: FC = () => {
-  const { t } = useT();
-  return (
-    <Collapsible className="border-t pt-2">
-      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 group flex w-full items-center gap-2 rounded-md px-1 py-1 text-xs font-medium outline-none focus-visible:ring-2">
-        <FlaskConicalIcon aria-hidden className="size-3.5" />
-        <span className="flex-1 text-start">{t("demo.controls")}</span>
-        <ChevronDownIcon
-          aria-hidden
-          className="size-3.5 transition-transform group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pt-1">
-        <SceneChoices name="demo-scene-library" />
-        <p className="text-muted-foreground px-2 pt-1 text-xs">{t("demo.shortcut")}</p>
-      </CollapsibleContent>
-    </Collapsible>
   );
 };
 

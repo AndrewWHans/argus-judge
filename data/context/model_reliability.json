@@ -1,0 +1,338 @@
+{
+  "generated_by": "scripts/build_classifier_reliability.py",
+  "model": {
+    "name": "Room-trained signal classifier",
+    "path": "models/signal-classifier/",
+    "trained_on": "every RadioHound group (2026-11 release) plus rule-labelled room recordings (classroom, library, room-night); report numbers come from the development model",
+    "threshold": 0.52,
+    "classes": [
+      "bluetooth",
+      "carrier",
+      "cellular",
+      "fm_broadcast",
+      "keyfob_ook",
+      "noise",
+      "psk",
+      "qam",
+      "wifi",
+      "unknown"
+    ],
+    "radio": {
+      "id": "hackrf_one",
+      "name": "HackRF One",
+      "sample_rate_hz": 20000000.0
+    }
+  },
+  "headline": {
+    "lab_clean_accuracy": 0.99,
+    "lab_stress_accuracy": 0.851,
+    "room_detections": 2473,
+    "places": "bedroom overnight, classroom, library",
+    "date": "2026-12-02"
+  },
+  "tier_rule": "well tested: at least 85% under stress in the lab and at every place it never trained on; limited: tested, but not both; not tested: no test data",
+  "classes": {
+    "bluetooth": {
+      "name": "Bluetooth",
+      "tier": "well_tested",
+      "note": "Lab: 100% clean, 98.4% under stress; at places it never trained on: bedroom 98% (539), classroom 100% (19).",
+      "lab": {
+        "clean_windows": 80,
+        "clean_accuracy": 1.0,
+        "stress_windows": 61,
+        "stress_accuracy": 0.984
+      },
+      "most_confused_with": null,
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "bluetooth",
+          "label": "BLE",
+          "detections": 539,
+          "lab_only": 0.907,
+          "with_other_places": 0.98
+        },
+        {
+          "place": "classroom",
+          "class": "bluetooth",
+          "label": "BLE",
+          "detections": 19,
+          "lab_only": 0.737,
+          "with_other_places": 1.0
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "carrier": {
+      "name": "Steady tone (carrier)",
+      "tier": "not_tested",
+      "note": "Steady tone (carrier) was not in the test data, so it has no score yet.",
+      "lab": null,
+      "most_confused_with": null,
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "cellular": {
+      "name": "Cellular (LTE)",
+      "tier": "limited",
+      "note": "Lab: 100% clean, 61.9% under stress; at places it never trained on: bedroom 37.2% (43), library 50% (20). Most often taken for Noise under stress.",
+      "lab": {
+        "clean_windows": 120,
+        "clean_accuracy": 1.0,
+        "stress_windows": 63,
+        "stress_accuracy": 0.619
+      },
+      "most_confused_with": {
+        "label": "noise",
+        "count": 10,
+        "of": 63
+      },
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "cellular",
+          "label": "LTE",
+          "detections": 43,
+          "lab_only": 0.14,
+          "with_other_places": 0.372
+        },
+        {
+          "place": "library",
+          "class": "cellular",
+          "label": "LTE",
+          "detections": 20,
+          "lab_only": 0.1,
+          "with_other_places": 0.5
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "fm_broadcast": {
+      "name": "FM radio",
+      "tier": "limited",
+      "note": "Lab: 100% clean, 70.8% under stress; at places it never trained on: bedroom 88.6% (448), library 14.7% (34).",
+      "lab": {
+        "clean_windows": 120,
+        "clean_accuracy": 1.0,
+        "stress_windows": 65,
+        "stress_accuracy": 0.708
+      },
+      "most_confused_with": null,
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "fm_broadcast",
+          "label": "FM",
+          "detections": 448,
+          "lab_only": 0.692,
+          "with_other_places": 0.886
+        },
+        {
+          "place": "library",
+          "class": "fm_broadcast",
+          "label": "FM",
+          "detections": 34,
+          "lab_only": 0.059,
+          "with_other_places": 0.147
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "keyfob_ook": {
+      "name": "Key fob or sensor",
+      "tier": "limited",
+      "note": "Lab: 95.2% clean, 87.5% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (QAM) under stress.",
+      "lab": {
+        "clean_windows": 63,
+        "clean_accuracy": 0.952,
+        "stress_windows": 24,
+        "stress_accuracy": 0.875
+      },
+      "most_confused_with": {
+        "label": "qam",
+        "count": 2,
+        "of": 24
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "noise": {
+      "name": "Noise",
+      "tier": "limited",
+      "note": "Lab: 96.8% clean, 98.4% under stress; at places it never trained on: bedroom 72% (1231), library 44.6% (101).",
+      "lab": {
+        "clean_windows": 312,
+        "clean_accuracy": 0.968,
+        "stress_windows": 249,
+        "stress_accuracy": 0.984
+      },
+      "most_confused_with": null,
+      "places": [
+        {
+          "place": "bedroom",
+          "class": "noise",
+          "label": "noise",
+          "detections": 1231,
+          "lab_only": 0.413,
+          "with_other_places": 0.72
+        },
+        {
+          "place": "library",
+          "class": "noise",
+          "label": "noise",
+          "detections": 101,
+          "lab_only": 0.03,
+          "with_other_places": 0.446
+        }
+      ],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab",
+        "rooms"
+      ]
+    },
+    "psk": {
+      "name": "Digital link (PSK)",
+      "tier": "limited",
+      "note": "Lab: 100% clean, 79.5% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (QAM) under stress.",
+      "lab": {
+        "clean_windows": 400,
+        "clean_accuracy": 1.0,
+        "stress_windows": 146,
+        "stress_accuracy": 0.795
+      },
+      "most_confused_with": {
+        "label": "qam",
+        "count": 23,
+        "of": 146
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "qam": {
+      "name": "Digital link (QAM)",
+      "tier": "limited",
+      "note": "Lab: 99.5% clean, 80.3% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (PSK) under stress.",
+      "lab": {
+        "clean_windows": 400,
+        "clean_accuracy": 0.995,
+        "stress_windows": 147,
+        "stress_accuracy": 0.803
+      },
+      "most_confused_with": {
+        "label": "psk",
+        "count": 18,
+        "of": 147
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    },
+    "wifi": {
+      "name": "Wi-Fi",
+      "tier": "limited",
+      "note": "Lab: 100% clean, 86.8% under stress; not yet checked at a place it never trained on. Most often taken for Digital link (PSK) under stress.",
+      "lab": {
+        "clean_windows": 60,
+        "clean_accuracy": 1.0,
+        "stress_windows": 38,
+        "stress_accuracy": 0.868
+      },
+      "most_confused_with": {
+        "label": "psk",
+        "count": 4,
+        "of": 38
+      },
+      "places": [],
+      "training_rate_hz": {
+        "min": 20000000.0,
+        "max": 20000000.0
+      },
+      "datasets": [
+        "lab"
+      ]
+    }
+  },
+  "unknown": "Below 0.52 confidence, the answer is unknown instead of a guess.",
+  "datasets": [
+    {
+      "id": "lab",
+      "name": "RadioHound lab recordings",
+      "what": "A signal generator played each class into a HackRF, one signal at a time, in a lab channel.",
+      "real_or_simulated": "real",
+      "recorded_by": "the team",
+      "licence": "Team-recorded; ours to share",
+      "open_licence": true
+    },
+    {
+      "id": "rooms",
+      "name": "Room recordings",
+      "what": "The HackRF listening in real places, labelled by Argus's reference rules (pipeline/signal_rules.py).",
+      "real_or_simulated": "real",
+      "recorded_by": "the team",
+      "licence": "Team-recorded; ours to share",
+      "open_licence": true,
+      "note": "No cellular IQ is stored: phone-network recordings are measured, not kept."
+    }
+  ],
+  "previous_model": {
+    "name": "Odon's wave-5 classifiers (mod-classifier/)",
+    "model": "cnn2d_v1_w5",
+    "window_accuracy": 0.9144,
+    "test_windows": 34488,
+    "created": "2026-11-13T02:03:23+00:00",
+    "note": "Trained and tested on public and lab datasets, not on our own places. No longer used by the demo.",
+    "file": "data/context/model_reliability_w5.json"
+  },
+  "sources": {
+    "meta": "models/signal-classifier/meta.json",
+    "report": "finetune/README.md"
+  }
+}

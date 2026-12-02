@@ -1,0 +1,68 @@
+{
+  "generated_by": "scripts/build_classifier_reliability.py",
+  "rule": "The model was trained only on HackRF recordings at 20 MS/s; other radios are untested.",
+  "radios": [
+    {
+      "id": "hackrf_one",
+      "name": "HackRF One",
+      "sample_rate_hz": 20000000.0
+    }
+  ],
+  "signal_bandwidth_hz": {},
+  "compatibility": {
+    "bluetooth": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "carrier": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "cellular": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "fm_broadcast": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "keyfob_ook": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "noise": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "psk": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "qam": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    },
+    "wifi": {
+      "hackrf_one": {
+        "status": "supported",
+        "reason": "Trained and tested on HackRF One recordings at 20 MS/s."
+      }
+    }
+  }
+}

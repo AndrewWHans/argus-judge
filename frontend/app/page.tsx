@@ -1,9 +1,5 @@
-import { Assistant } from "./assistant";
+import { AppShell } from "@/components/app-shell";
 
 export default function Home() {
-  return (
-    <main className="h-dvh">
-      <Assistant />
-    </main>
-  );
+  return <AppShell />;
 }

@@ -67,10 +67,10 @@
   "CW": "carrier",
   "NOISE": "noise"
  },
- "temperature": 1.3270542622867605,
- "threshold": 0.54,
- "modulation_threshold": 0.58,
+ "temperature": 1.3544162058390647,
+ "threshold": 0.52,
+ "modulation_threshold": 0.6,
  "training_view": "no_rate",
- "trained_on": "every RadioHound group (2026-11 release); report numbers come from the development model",
+ "trained_on": "every RadioHound group (2026-11 release) plus rule-labelled room recordings (classroom, library, room-night); report numbers come from the development model",
  "seed": 20261126
 }

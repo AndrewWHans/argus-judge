@@ -1,95 +1,38 @@
 "use client";
 
-import { useEffect, useRef, useState, type FC } from "react";
-import { RadarIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FC } from "react";
+import { FileAudioIcon, RadarIcon } from "lucide-react";
 
 import { LocationLine } from "@/components/location-line";
-import { OpenPacketLink } from "@/components/packet";
+import { RecordingPanel } from "@/components/added-files";
+import { FrequencyStrip } from "@/components/frequency-strip";
+import { PipelineView } from "@/components/pipeline-view";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
-import { SCAN_SWEEP_MS, useAnalysis, type SiteGroup } from "@/hooks/use-analysis";
-import { useT, type MessageKey } from "@/lib/i18n";
+import { useAnalysis } from "@/hooks/use-analysis";
+import { useProfile } from "@/hooks/use-profile";
+import { useT } from "@/lib/i18n";
+import { frequencyText, LEVEL_DOT, likelyKey } from "@/lib/level-style";
+import { scanInputs } from "@/lib/laya-files";
+import { filledFields } from "@/lib/review";
+import { LEVEL_LABEL, logText, type Level, type RiskSummary } from "@/lib/risk";
+import { logTimes, logVisible, makeFlow, scanLength, signalsFinished, stageCounts } from "@/lib/scan-flow";
 import { cn } from "@/lib/utils";
-
-type SceneSignal = {
-  id: string;
-  frequency_hz: number;
-  /** The site check, from GET /scene. Missing if the band table could not be read. */
-  kind?: string;
-  title?: string;
-  triage?: SiteGroup;
-};
 
 type Scene = {
   title: string;
   badge: string;
-  signals: SceneSignal[];
-  /** From the site profile (GET /scene); null if it could not be read. */
+  signals: { id: string; frequency_hz: number; kind?: string; title?: string }[];
+  /** The same risk summary the report will show (pipeline/risk.py): levels and the scan log. */
+  risk?: RiskSummary | null;
+  /** Seconds to spread the demo scan over (ARGUS_SCAN_PACE). */
+  pace_s?: number;
+  /** From the site profile (/scene); null if it could not be read. */
   location?: SensorLocation | null;
 };
 
-// The strip covers the band table: 88 MHz to 6 GHz, on a log scale so FM and 5.8 GHz both fit.
-const LOW_HZ = 88e6;
-const HIGH_HZ = 6e9;
-const SWEEP_MS = SCAN_SWEEP_MS;
-const HEARD_SHOWN = 6;
-const TICKS = [
-  { hz: 100e6, label: "100 MHz" },
-  { hz: 433e6, label: "433" },
-  { hz: 1e9, label: "1 GHz" },
-  { hz: 1.575e9, label: "GPS" },
-  { hz: 2.44e9, label: "2.4 GHz" },
-  { hz: 5.8e9, label: "5.8" },
-];
+type Heard = { id: string; kind?: string; title?: string; level?: Level; frequency_hz: number | null; range?: string | null };
 
-/** Dot color per site-check group: red needs a closer look, amber unknown, green normal. */
-const DOT: Record<SiteGroup | "none", string> = {
-  needs_review: "bg-rose-500 shadow-rose-500/70",
-  unknown: "bg-amber-400 shadow-amber-400/70",
-  expected: "bg-emerald-500 shadow-emerald-500/70",
-  none: "bg-sky-400 shadow-sky-400/70",
-};
-
-/** A likely match, worded as a guess: the site check reads frequency and width, not content. */
-const LIKELY_BY_KIND: Record<string, MessageKey> = {
-  "Wi-Fi & Bluetooth": "likely.wifi",
-  Drones: "likely.drone",
-  GPS: "likely.gps",
-  Aircraft: "likely.aircraft",
-  Radar: "likely.radar",
-  "Phone networks": "likely.phone",
-  "Sensors & gadgets": "likely.sensor",
-  "Radio stations": "likely.station",
-  "Ham radio": "likely.ham",
-  "Mystery signals": "likely.mystery",
-};
-
-function likelyKey(signal: SceneSignal): MessageKey {
-  if (signal.title === "Something on GPS") return "likely.gps";
-  if (signal.title === "On the restricted list") return "likely.restricted";
-  if (!signal.kind) return "likely.signal";
-  return LIKELY_BY_KIND[signal.kind] ?? "likely.mystery";
-}
-
-function position(hz: number) {
-  const x = (Math.log(hz) - Math.log(LOW_HZ)) / (Math.log(HIGH_HZ) - Math.log(LOW_HZ));
-  return Math.min(1, Math.max(0, x));
-}
-
-function formatHz(hz: number) {
-  return hz >= 1e9 ? `${Number((hz / 1e9).toPrecision(4))} GHz` : `${Number((hz / 1e6).toPrecision(4))} MHz`;
-}
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(query.matches);
-    const update = () => setReduced(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return reduced;
-}
+export { frequencyText, LEVEL_DOT, likelyKey } from "@/lib/level-style";
 
 /** Elapsed milliseconds since scanning started, updated every frame while scanning. */
 function useElapsed(active: boolean) {
@@ -113,50 +56,74 @@ function useElapsed(active: boolean) {
   return elapsed;
 }
 
+/** What the next scan will play (the demo scene and/or added recordings), with its risk summary and log. */
+function useScene(): Scene | null {
+  const sceneName = useAnalysis((s) => s.scene);
+  const source = useAnalysis((s) => s.source);
+  const files = useAnalysis((s) => s.files);
+  const profile = useProfile((s) => s.active);
+  const answers = useProfile((s) => (s.active ? s.fields[s.active] : undefined));
+  const [scene, setScene] = useState<Scene | null>(null);
+  const body = useMemo(() => {
+    const { scene: name, ...added } = scanInputs(source, sceneName, files);
+    return JSON.stringify({ name, ...added, profile, fields: filledFields(answers) });
+  }, [source, sceneName, files, profile, answers]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // POST, so the phone numbers on the review cards stay out of the URL.
+    fetch("/api/pipeline/scene", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.signals) setScene(data);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [body]);
+  return scene;
+}
+
 /**
- * The front page: one Scan button, then a sweep across the spectrum while signals are found
- * and classified. It plays a built-in scene and says so in a badge; it is not a live radio.
+ * The front page: one Scan button, then the scan as it happens: seven stages with how far
+ * each has got, what Argus is thinking as a growing log, and the signals heard so far.
+ * It plays a built-in scene and says so in a badge; it is not a live radio.
  */
 export const ScanHero: FC<{
   scanning: boolean;
   onScan: () => void;
   /** Set when an earlier result exists; shows a "See last result" link instead of jumping to it. */
   onShowLast?: () => void;
-  error?: string | null;
+  error?: { message: string; field: string | null } | null;
 }> = ({ scanning, onScan, onShowLast, error }) => {
-  const { t } = useT();
-  // Picked in Demo controls (Library, or Shift+D); the Scan page itself shows no picker.
-  const sceneName = useAnalysis((s) => s.scene);
-  const [scene, setScene] = useState<Scene | null>(null);
-  const reduced = useReducedMotion();
-  const elapsed = useElapsed(scanning && !reduced);
+  const { t, language } = useT();
+  const scene = useScene();
+  const [recording, setRecording] = useState(false);
+  // A dot clicked on the strip: that signal is highlighted in Heard so far.
+  const [picked, setPicked] = useState<string | null>(null);
+  const setScanMinMs = useAnalysis((s) => s.setScanMinMs);
+  const elapsed = useElapsed(scanning);
 
+  const risk = scene?.risk ?? null;
+  const entries: Heard[] = risk?.signals ?? scene?.signals ?? [];
+  const log = useMemo(() => risk?.log ?? [], [risk]);
+  const flow = useMemo(() => makeFlow(entries.length, (scene?.pace_s ?? 18) * 1000), [entries.length, scene?.pace_s]);
+  const times = useMemo(() => logTimes(flow, log), [flow, log]);
+
+  // The scan view stays up until the log has had its say, even if Laya is quicker.
   useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/pipeline/scene?name=${encodeURIComponent(sceneName)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.signals) setScene(data);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [sceneName]);
+    if (scene) setScanMinMs(scanLength(flow, times));
+  }, [scene, flow, times, setScanMinMs]);
 
-  const signals = scene?.signals ?? [];
-  const firstPassDone = reduced || elapsed >= SWEEP_MS;
-  const sweep = (elapsed % SWEEP_MS) / SWEEP_MS;
-  // In the order the sweep reaches them, left to right; the last one is the newest.
-  const found = scanning
-    ? signals
-        .filter((signal) => firstPassDone || position(signal.frequency_hz) <= elapsed / SWEEP_MS)
-        .sort((a, b) => position(a.frequency_hz) - position(b.frequency_hz))
-    : [];
-  const newest = found.at(-1);
-  const heard = [...found].reverse();
-  const heardHidden = Math.max(0, heard.length - HEARD_SHOWN);
-  const newestX = newest ? position(newest.frequency_hz) : 0;
+  const counts = stageCounts(flow, elapsed);
+  const finished = scanning ? signalsFinished(flow, elapsed) : 0;
+  const heard = entries.slice(0, finished).reverse();
+  const lines = scanning ? log.slice(0, logVisible(times, elapsed)) : [];
+  const settled = scanning && finished === entries.length && lines.length === log.length;
 
   return (
     <section
@@ -176,120 +143,95 @@ export const ScanHero: FC<{
               : "border-foreground/20 bg-muted/60 hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-400",
           )}
         >
-          {scanning && !reduced && (
-            <span aria-hidden className="absolute inset-0 animate-ping rounded-full border-2 border-emerald-500/40" />
+          {scanning && (
+            <span
+              aria-hidden
+              className="absolute inset-0 animate-ping rounded-full border-2 border-emerald-500/40 [animation-duration:2.5s] motion-reduce:hidden"
+            />
           )}
-          <RadarIcon aria-hidden className={cn("size-9", scanning && !reduced && "animate-spin [animation-duration:3s]")} />
+          <RadarIcon aria-hidden className={cn("size-9", scanning && "animate-spin [animation-duration:4s] motion-reduce:animate-none")} />
         </button>
         <div className="min-w-0">
           <p className="text-2xl font-medium tracking-tight">
-            {scanning ? (firstPassDone ? t("scan.thinking") : t("scan.listening")) : t("scan.title")}
+            {scanning ? (settled ? t("scan.thinking") : t("scan.listening")) : t("scan.title")}
           </p>
           <p role="status" className="text-muted-foreground mt-1 text-sm">
             {scanning
-              ? firstPassDone
-                ? t("scan.found", { n: signals.length })
+              ? settled
+                ? t("scan.found", { n: entries.length })
                 : t("scan.listeningAt", { site: scene?.title ?? t("scan.thisSite") })
               : t("scan.intro")}
           </p>
           {scene?.location && (
             <div className="mt-2">
-              {/* The warning appears once the sweep has heard a signal on GPS. */}
-              <LocationLine location={scene.location} gpsInterference={hasGpsInterference(found)} />
+              {/* The warning appears once a signal on GPS has been heard. */}
+              <LocationLine location={scene.location} gpsInterference={hasGpsInterference(heard)} />
             </div>
           )}
         </div>
       </div>
 
-      <div>
-        <div
-          className="bg-muted/50 relative h-16 w-full overflow-hidden rounded-xl border"
-          role="img"
-          aria-label={scanning ? t("scan.spectrumFound", { n: found.length }) : t("scan.spectrum")}
-        >
-          {TICKS.map((tick) => (
-            <span
-              key={tick.label}
-              aria-hidden
-              className="border-foreground/10 absolute top-0 bottom-0 border-l"
-              style={{ left: `${position(tick.hz) * 100}%` }}
-            />
-          ))}
-          {found.map((signal) => (
-            <span
-              key={signal.id}
-              aria-hidden
-              className={cn(
-                "fade-in zoom-in-50 animate-in absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-[0_0_10px] duration-300 motion-reduce:animate-none",
-                DOT[signal.triage ?? "none"],
-                signal === newest && "ring-background ring-2",
-              )}
-              style={{ left: `${position(signal.frequency_hz) * 100}%` }}
-            />
-          ))}
-          {newest && (
-            // Only the newest dot is named on the strip, so labels never overlap.
-            <span
-              key={newest.id}
-              aria-hidden
-              className={cn(
-                "fade-in animate-in bg-background/90 absolute top-1.5 max-w-[60%] truncate rounded-md border px-1.5 py-0.5 text-[11px] leading-tight whitespace-nowrap shadow-sm duration-200 motion-reduce:animate-none",
-                newestX < 0.15 ? "translate-x-0" : newestX > 0.85 ? "-translate-x-full" : "-translate-x-1/2",
-              )}
-              style={{ left: `${newestX * 100}%` }}
-            >
-              {t(likelyKey(newest))}
-            </span>
-          )}
-          {scanning && !reduced && (
-            <span
-              aria-hidden
-              className="absolute top-0 bottom-0 w-px bg-emerald-400 shadow-[0_0_12px_2px] shadow-emerald-400/60"
-              style={{ left: `${sweep * 100}%` }}
-            />
-          )}
-        </div>
-        <div aria-hidden className="text-muted-foreground relative mt-1 h-4 text-[11px]">
-          {TICKS.map((tick) => (
-            <span
-              key={tick.label}
-              className="absolute -translate-x-1/2 whitespace-nowrap"
-              style={{ left: `${position(tick.hz) * 100}%` }}
-            >
-              {tick.label}
-            </span>
-          ))}
-        </div>
+      {scanning && (
+        // Each dot appears the moment its signal joins Heard so far; the newest carries the label.
+        <FrequencyStrip
+          signals={heard.map((signal) => ({
+            id: signal.id,
+            frequency_hz: signal.frequency_hz,
+            level: signal.level,
+            label: `${t(likelyKey(signal))} · ${frequencyText(signal)}`,
+          }))}
+          newestId={heard[0]?.id ?? null}
+          selectedId={picked}
+          onSelect={(id) => setPicked((current) => (current === id ? null : id))}
+        />
+      )}
 
-        {/* Always mounted, so screen readers hear each signal as it is added. */}
-        <div aria-live="polite" className="mt-3">
-          {heard.length > 0 && (
-            <>
-              <h3 className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">
-                {t("scan.heard")}
-              </h3>
-              <ul className="flex flex-col gap-1">
-                {heard.slice(0, HEARD_SHOWN).map((signal) => (
-                  <li
-                    key={signal.id}
-                    className="fade-in slide-in-from-top-1 animate-in flex items-center gap-2 text-sm duration-200 motion-reduce:animate-none"
-                  >
-                    <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[signal.triage ?? "none"])} />
-                    <span className="min-w-0 truncate">{t(likelyKey(signal))}</span>
-                    {signal.triage && <span className="sr-only">, {t(`group.${signal.triage}`)}</span>}
-                    <span className="text-muted-foreground ms-auto shrink-0 text-xs tabular-nums">
-                      {formatHz(signal.frequency_hz)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {heardHidden > 0 && (
-                <p className="text-muted-foreground mt-1 text-xs">{t("scan.more", { n: heardHidden })}</p>
-              )}
-            </>
-          )}
+      <PipelineView counts={counts} total={entries.length} active={scanning} />
+
+      {scanning && (
+        <div className="grid gap-3 md:grid-cols-2">
+          <section aria-label={t("flow.thinking")} className="bg-muted/30 rounded-xl border p-4">
+            <h3 className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase">{t("flow.thinking")}</h3>
+            {/* Lines are only ever added during a scan, so a reader never loses their place. */}
+            <ol aria-live="polite" className="flex flex-col gap-1.5 text-sm leading-relaxed">
+              {lines.map((event, index) => (
+                <li
+                  key={`${event.key}-${index}`}
+                  className={cn(
+                    "fade-in animate-in duration-700 motion-reduce:animate-none",
+                    index < lines.length - 1 && "text-muted-foreground",
+                  )}
+                >
+                  {logText(event, language)}
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section aria-label={t("flow.heard", { k: heard.length, n: entries.length })} className="bg-muted/30 rounded-xl border p-4">
+            <h3 className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase">
+              {t("flow.heard", { k: heard.length, n: entries.length })}
+            </h3>
+            <ul aria-live="polite" className="flex flex-col gap-1">
+              {heard.map((signal) => (
+                <li
+                  key={signal.id}
+                  aria-current={signal.id === picked ? "true" : undefined}
+                  className={cn(
+                    "fade-in slide-in-from-top-1 animate-in -mx-1.5 flex items-center gap-2 rounded-md px-1.5 text-sm duration-500 motion-reduce:animate-none",
+                    signal.id === picked && "bg-muted ring-foreground/40 ring-1",
+                  )}
+                >
+                  <span aria-hidden className={cn("size-2 shrink-0 rounded-full", LEVEL_DOT[signal.level ?? "none"])} />
+                  <span className="min-w-0 truncate">{t(likelyKey(signal))}</span>
+                  {signal.level && <span className="sr-only">, {t(LEVEL_LABEL[signal.level])}</span>}
+                  <span className="text-muted-foreground ms-auto shrink-0 text-xs tabular-nums">{frequencyText(signal)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
-      </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {!scanning && (
@@ -301,7 +243,18 @@ export const ScanHero: FC<{
             {t("scan.start")}
           </button>
         )}
-        {!scanning && <OpenPacketLink />}
+        {!scanning && (
+          <button
+            type="button"
+            aria-expanded={recording}
+            aria-controls="use-recording"
+            onClick={() => setRecording((open) => !open)}
+            className="hover:bg-muted/70 flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors motion-reduce:transition-none"
+          >
+            <FileAudioIcon aria-hidden className="size-4" />
+            {t("rec.use")}
+          </button>
+        )}
         {!scanning && onShowLast && (
           <button
             type="button"
@@ -313,9 +266,11 @@ export const ScanHero: FC<{
         )}
       </div>
 
-      {error && !scanning && (
+      {recording && !scanning && <RecordingPanel id="use-recording" onClose={() => setRecording(false)} />}
+
+      {error && !scanning && !(recording && error.field) && (
         <p role="alert" className="text-sm text-rose-400">
-          {error}
+          {error.message}
         </p>
       )}
     </section>

@@ -1,4 +1,4 @@
-"""Turn a capture into a data file the Library accepts.
+"""Turn a capture into a data file the app accepts ("Use a recording instead").
 
     python -m pipeline.ingest sweep.csv -o signals.jsonl
     python -m pipeline.ingest capture.cs8 --sample-rate 20M --center-freq 2.437G -o signals.jsonl
@@ -47,7 +47,7 @@ def hertz(text: str) -> float:
 
 def ingest(path: Path, sample_rate_hz: float | None = None, center_frequency_hz: float | None = None,
            datatype: str | None = None, threshold_db: float = THRESHOLD_DB) -> list[dict]:
-    """Observation rows for one capture file, checked against the Library's rules."""
+    """Observation rows for one capture file, checked against the app's rules."""
     path = Path(path)
     name = path.name.lower()
     if name.endswith((".sigmf-meta", ".sigmf-data", ".sigmf")):
@@ -61,7 +61,7 @@ def ingest(path: Path, sample_rate_hz: float | None = None, center_frequency_hz:
     for index, row in enumerate(rows):
         row["id"] = index
     if rows:
-        # The same check the Library runs, so a file written here is never refused there.
+        # The same check the app runs, so a file written here is never refused there.
         combine_observations([(path.name, json.dumps(rows))], limit=len(rows))
     return rows
 
@@ -188,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
     if not rows:
         print("No signal rose above the noise floor.", file=sys.stderr)
     if len(text.encode()) > LIBRARY_LIMIT_BYTES:
-        print("The output is over the Library's 2 MB limit; split it before adding it under Data.", file=sys.stderr)
+        print("The output is over the app's 2 MB limit per file; split it before adding it.", file=sys.stderr)
     return 0
 
 

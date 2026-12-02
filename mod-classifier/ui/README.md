@@ -18,7 +18,7 @@ First time on a new machine, build the environment (versions pinned to the ones 
 models were trained with on CRC; no torch):
 
 ```bash
-python3.12 -m venv .venv-ui && .venv-ui/bin/pip install "numpy==2.5.4" "scipy==1.18.1" "scikit-learn==1.9.1" "lightgbm==4.7.0" "h5py==3.16.0" "onnxruntime==1.31.1" fastapi uvicorn python-multipart matplotlib pytest httpx
+python3.12 -m venv .venv-ui && .venv-ui/bin/pip install "numpy==2.5.4" "scipy==1.18.1" "scikit-learn==1.9.1" "lightgbm==4.7.0" "h5py==3.16.0" "onnxruntime==1.31.1" fastapi uvicorn python-multipart matplotlib pytest httpx rich
 ```
 
 It needs the wave 5 runs in `runs/crc/` (copied from CRC), `runs/crc/routing_w5.json`
@@ -66,6 +66,101 @@ Triangular), Parrot Wi-Fi (DroneRF), two rtl_433 sensors and a LoRa frame.
 `scripts/fetch_ui_samples.py` fetches them again (run it on CRC). NIST Wi-Fi and
 Bluetooth are missing: their captures sit in a 21.6 GB HDF5 file that cannot be
 sliced remotely.
+
+## Live HackRF (test CLI)
+
+`ui/hackrf.py` records from a HackRF One plugged into this computer, `ui/live.py`
+runs one pass over a list of frequencies (the app calls it through `pipeline/live_session.py`
+and `POST /live/start`), and
+`ui/live_cli.py` shows the result in the terminal. **Receive only:** nothing here
+transmits.
+
+Two classifiers can name the bursts (`--classifier`):
+
+- `radiohound` (default): the model trained on our own HackRF recordings from the
+  RadioHound lab (`pipeline/signal_classifier.py`, model in `models/signal-classifier/`,
+  write-up in `finetune/README.md`). Classes: bluetooth, carrier, cellular,
+  fm_broadcast, keyfob_ook, psk, qam, wifi, or "unknown" below 54% confidence. It
+  also names the modulation. Signals it calls noise are counted but not listed. Runs
+  in the repo's `.venv`.
+- `mod`: the wave 5 models above, through the same `service.classify` as an upload.
+  Needs `.venv-ui`.
+
+One-time setup: `sudo apt install hackrf`, plug in the board with its antenna,
+and check that `hackrf_info` lists it.
+
+```bash
+cd mod-classifier
+../.venv/bin/python -m ui.live_cli --no-classify --once    # radio only: one pass, then exit
+../.venv/bin/python -m ui.live_cli                          # live screen, RadioHound classifier
+../.venv/bin/python -m ui.live_cli --freq 2.437G --freq 2.462G
+../.venv/bin/python -m ui.live_cli --save captures/         # also keep every recording (SigMF)
+../.venv/bin/python -m ui.live_cli --replay captures/       # play saved recordings, no radio
+.venv-ui/bin/python -m ui.live_cli --classifier mod         # the wave 5 models instead
+```
+
+- Default stops: FM 98 MHz (a quick antenna check: stations are always on),
+  433.92 MHz, 915 MHz, a cellular downlink (2130 MHz), Wi-Fi channels 1, 6 and 11,
+  5 GHz Wi-Fi channels 36 (5180 MHz) and 157 (5785 MHz), and the three Bluetooth LE
+  advertising channels (tuned to 2405, 2429 and 2477 MHz, 3 MHz off 2402/2426/2480 so
+  the radio's DC spike is not on them). Each is 0.1 s
+  at 20 MS/s (the classifier's own rate, so no resampling).
+- The screen shows, per stop, a spectrum across the 20 MHz (blank = noise floor,
+  full block = 40 dB above it), then the strongest bursts with their class,
+  confidence and detail (modulation, or the deciding model for `mod`).
+- Gain: start at the defaults (`--lna 24 --vga 20`). If everything looks like one
+  wide block near a strong transmitter, lower `--lna`; if nothing shows, raise
+  `--vga`. `--amp` adds 11 dB and can overload; leave it off unless signals are weak.
+- The HackRF's DC offset (a spike at the exact tuned frequency) is removed before
+  burst detection.
+- Reading the screen:
+  - **Seen (last 5 passes)**: the classes named at each stop over the last passes,
+    e.g. `wifi 4/5`. One 0.1 s look is noisy; a class seen in most passes (green)
+    is the one to trust. "unknown" is not counted.
+  - **Rule says**: the reference label from `pipeline/signal_rules.py` (FM,
+    cellular, a full Wi-Fi channel, BLE advertising, 433 MHz pulses), shown beside
+    the model, never in place of it. The same rules score the model on saved
+    recordings (`finetune/validate_rules.py`, see `finetune/README.md`).
+  - Bursts under 3 dB SNR are hidden (`--min-snr`), and so are the radio's own spurs
+    once you have a spur list. The Bursts column says how many were hidden.
+- Spur list, once per radio: unplug the antenna and run
+  `../.venv/bin/python -m ui.live_cli --find-spurs captures/spurs.json`. It records 5
+  passes and keeps the narrow signals present in every one (with no antenna, those
+  come from the HackRF itself). `captures/spurs.json` is then used automatically.
+- Check of the live path: 24 real RadioHound recordings (one per signal type, −20 dBm)
+  replayed through the CLI gave the labelled class for 23. The miss is one BPSK
+  recording in which the classifier finds no signal even when called directly. The
+  model was trained on these recordings, so this checks the plumbing, not accuracy.
+- **Leave it recording** (overnight, during class), from the repo root:
+
+  ```bash
+  mod-classifier/scripts/record.sh               # label "room", saves every 5th pass
+  mod-classifier/scripts/record.sh classroom     # another label
+  ```
+
+  It waits until the HackRF is plugged in, keeps the laptop awake (lid closed too),
+  restarts the recording if the radio drops out, and saves to
+  `mod-classifier/captures/<date>-<label>/` (recordings, `bursts.jsonl`,
+  `record.log`). Measured on the real radio: about 7 s per pass, so every 5th pass is
+  about 0.9 GB/h. Ctrl+C stops it. Keep the terminal open: closing it stops the
+  recording too.
+- **All-day recording, by hand.** Unattended runs save only the first `--save-seconds`
+  (0.03 s, about a RadioHound recording, ~1.2 MB) of every `--save-every`th pass, and
+  stop saving below 5 GB free:
+
+  ```bash
+  ../.venv/bin/python -m ui.live_cli --save captures/2026-12-02-class --label classroom \
+      --save-every 2 --json captures/2026-12-02-class.jsonl
+  ```
+
+  With 9 stops at about 6 s per pass that is about 3 GB/h (`--save-every 4` halves
+  it); the header shows the actual rate and free space. `--label` goes into every
+  saved file and JSON row: use the room or setting for uncontrolled recordings
+  (`classroom`), and what is on for controlled ones (`bluetooth-only`, `wifi-only`,
+  `quiet`). Only controlled recordings give trustworthy training labels; classroom
+  recordings are test data for the "unknown" threshold, plus Wi-Fi channels by rule.
+- Saved recordings upload unchanged to the Burst Router page, and double as a
+  replay backup for a demo. `--json FILE` appends every burst as a JSON line.
 
 ## Limits
 

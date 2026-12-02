@@ -25,7 +25,7 @@ Install these before the project-specific steps:
 
 Laya's checkpoint is about 1.6 GiB of weights, plus working memory. It uses CUDA when at least 2 GiB of GPU memory is free, otherwise Apple MPS, otherwise CPU. Laya and the chat model do not both stay on a small GPU: the app unloads one before loading the other.
 
-The chat model the app expects is `qwen2.5:14b`. The chat uses it to call a tool, so a model without tool calling will not be able to change how many rows Laya classifies. That pull is several gigabytes and the model needs enough RAM or VRAM to load. If this machine cannot hold it, pick one smaller model that supports tool calling and does not spend the reply on a long hidden reasoning trace, pull that instead, and set the same name in both places in the steps below (the shell for the pipeline, and `frontend/.env.local` for the chat).
+The chat model the app expects is `qwen3:4b-instruct`. The chat uses it to call a tool, so a model without tool calling will not be able to change how many rows Laya classifies. That pull is several gigabytes and the model needs enough RAM or VRAM to load. If this machine cannot hold it, pick one smaller model that supports tool calling and does not spend the reply on a long hidden reasoning trace, pull that instead, and set the same name in both places in the steps below (the shell for the pipeline, and `frontend/.env.local` for the chat).
 
 ## 2. Clone and Python environment
 
@@ -50,11 +50,11 @@ ollama serve
 Leave that process running. In another terminal, pull the model:
 
 ```bash
-ollama pull qwen2.5:14b
+ollama pull qwen3:4b-instruct
 ollama list
 ```
 
-`ollama list` should show `qwen2.5:14b`. A quick check that the server is up:
+`ollama list` should show `qwen3:4b-instruct`. A quick check that the server is up:
 
 ```bash
 curl http://127.0.0.1:11434/api/tags
@@ -64,7 +64,7 @@ The pipeline and the dashboard must name the same model. They read it from diffe
 
 | Setting | Where the pipeline reads it | Where the dashboard reads it | Default |
 |---|---|---|---|
-| Model | `OLLAMA_MODEL` in the shell | `OLLAMA_MODEL` in `frontend/.env.local` | `qwen2.5:14b` |
+| Model | `OLLAMA_MODEL` in the shell | `OLLAMA_MODEL` in `frontend/.env.local` | `qwen3:4b-instruct` |
 | Address | `OLLAMA_HOST` in the shell | `OLLAMA_HOST` in `frontend/.env.local` | `http://127.0.0.1:11434` |
 
 Leave both unset to use the defaults. If you pulled a different model, export it before any `python -m pipeline` command, and put the same value in `frontend/.env.local`:
@@ -130,23 +130,30 @@ npm install
 npm run dev
 ```
 
-`npm run dev` starts all three processes. Leave `.env.local` on `OLLAMA_MODEL=qwen2.5:14b` unless you pulled a different model in step 3. The other values in that file already point at local Ollama, the Laya service on port 8000, and the LangGraph server on port 2024. LangSmith keys can stay blank.
+`npm run dev` starts all three processes. Leave `.env.local` on `OLLAMA_MODEL=qwen3:4b-instruct` unless you pulled a different model in step 3. The other values in that file already point at local Ollama, the Laya service on port 8000, and the LangGraph server on port 2024. LangSmith keys can stay blank.
 
 Open http://localhost:3000.
 
 To start one process at a time, from `frontend/`: `npm run dev:frontend`, `npm run dev:backend`, and `npm run dev:pipeline`.
 
-## 6. Run a classification
+## 6. Listen
 
-In the dashboard Library:
+1. At the top right, choose **Radio** with the HackRF plugged in (`hackrf_transfer` must be on `PATH`), or **Replay** to play saved recordings with no radio. Replay reads `ARGUS_REPLAY_DIR`, default `mod-classifier/captures/2026-12-02-room-night`.
+2. Press **Listen**. The frequency rows fill in within a few seconds, and the pass counter goes up.
+3. Alerts appear at the top as soon as they are raised. **Show example alert** (or Shift+A) adds a made-up one, labelled as simulated, to show what an alert looks like.
+4. Ask the chat, for example "What signals are around us?" or "Is anything unusual?". It answers from what Argus has heard.
+5. Press **Stop** to end. If the radio is unplugged mid-run, listening stops and the error is shown at the top.
 
-1. Open **Knowledge** and add `data/data-full.json` from the repository root (the file picker path is the file on disk).
-2. Open **Data** and add `data/observations-full.jsonl`. A JSON list of observations works too. Each row needs `center_frequency_hz`, `bandwidth_hz`, and `modulation`.
-3. A file that is not valid, or that was added on the wrong tab, shows an error under its name and cannot be selected.
-4. Press **Run Laya**. Only the first 100 rows are classified. Chat is paused while Laya has the GPU. On a small GPU this is often under a minute for 100 rows, plus the time to load Ollama again afterward (several seconds to half a minute). Asking the chat to analyze the remaining rows, or a different number, runs Laya on that slice and summarizes it.
-5. When the Library shows **Active**, ask the chat about the result. It answers from Laya's output. If the result does not contain the answer, it says so.
+Laya's file classification (`POST /classify`) is still available through the API and the command line (step 7).
 
-**Clear**, or removing a file the result came from, drops the result. Otherwise the result stays until the Laya service restarts, including across a page reload.
+**Or scan a recording or a demo scene.** On the Overview, after choosing a role:
+
+1. Press **Start scan** to play a built-in scene, or **Use a recording instead** to add your own file: `data/observations-full.jsonl` from the repository root, any data file made with `python -m pipeline.ingest`, or an rtl_power / hackrf_sweep CSV. Each data row needs `center_frequency_hz`, `bandwidth_hz`, and `modulation`.
+2. A file that cannot be used says why under its name.
+3. Press **Scan recording**. Only the first 100 rows are classified, with the questions in `data/data-full.json` unless you add a questions file. Chat is paused while Laya has the GPU. On a small GPU this is often under a minute for 100 rows, plus the time to load Ollama again afterward (several seconds to half a minute). Asking the chat to analyze the remaining rows, or a different number, runs Laya on that slice and summarizes it.
+4. When the report shows, ask the chat about the result. It answers from Laya's output. If the result does not contain the answer, it says so.
+
+The result stays until the Laya service restarts, including across a page reload.
 
 ## 7. Command line only
 
@@ -209,7 +216,7 @@ Signals are runs of bins at least 10 dB above the local noise floor; `--threshol
 
 ## 8. If something fails
 
-**Ollama is not running.** `curl http://127.0.0.1:11434/api/tags` fails, or a run errors while calling the model. Start `ollama serve` or the Ollama app, then `ollama pull qwen2.5:14b`.
+**Ollama is not running.** `curl http://127.0.0.1:11434/api/tags` fails, or a run errors while calling the model. Start `ollama serve` or the Ollama app, then `ollama pull qwen3:4b-instruct`.
 
 **Missing Laya checkpoint.** The error names `models/laya-rf-modes`. Copy that folder in, set `LAYA_CHECKPOINT`, or train it (section 4). The base model id `convaiinnovations/laya` loads if you set `LAYA_CHECKPOINT` to it, but it has not been trained on this question, so the labels are not meaningful.
 
@@ -219,9 +226,9 @@ Signals are runs of bins at least 10 dB above the local noise floor; `--threshol
 
 **`Device: cpu` during training on a Mac.** MPS is not available in this Python environment. Use the Python 3.12 virtual environment from section 2.
 
-**Run Laya says the service is unreachable.** The pipeline process is not up. From `frontend/`, `npm run dev` should show a `pipeline` line. By itself: `npm run dev:pipeline`, which runs `.venv/bin/python` from the repository root. If that binary is missing, repeat section 2.
+**Listen says the service is not running.** The pipeline process is not up. From `frontend/`, `npm run dev` should show a `pipeline` line. By itself: `npm run dev:pipeline`, which runs `.venv/bin/python` from the repository root. If that binary is missing, repeat section 2.
 
-**A second classification is refused.** One result is kept in memory, and a run started while one is going returns an error. Wait until the Library leaves the running state.
+**A second classification is refused.** One result is kept in memory, and a run started while one is going returns an error. Wait for it to finish.
 
 Tests do not load Laya or call Ollama, so a green test run does not mean the stack is up. They only check file validation, the text built for the chat model, and the HTTP service:
 

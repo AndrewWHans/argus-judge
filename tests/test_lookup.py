@@ -226,3 +226,188 @@ def test_converted_scenes_match_andrews_files():
         assert [json.loads(line) for line in saved] == rows
         assessment = scenarios.SCENES / f"{name}-assessment.json"
         assert (json.loads(assessment.read_text(encoding="utf-8")) if assessment.exists() else None) == jamming
+
+
+# --- User profiles ---------------------------------------------------------------------
+
+
+MARITIME = lookup.load_bands(lookup.PROFILE_BANDS["commercial_ship"])
+
+
+def test_the_maritime_table_is_consistent():
+    profiles = lookup.load_profiles()
+    ids = {band["id"] for band in MARITIME}
+    assert ids.isdisjoint({band["id"] for band in BANDS})
+    assert set(profiles["profiles"]["commercial_ship"]["extra_expected_bands"]) <= ids
+    for band in MARITIME:
+        assert band["low_hz"] < band["high_hz"] and band["width_min_hz"] <= band["width_max_hz"]
+        assert band["id"] in lookup.KIND_BY_BAND
+
+
+def test_no_profile_leaves_the_site_check_as_it_was():
+    bands, site = lookup.for_profile(None, BANDS, SITE)
+    assert bands == BANDS and site == SITE
+    bands, site = lookup.for_profile("military_site_survey", BANDS, SITE)
+    assert bands == BANDS and site["expected_bands"] == SITE["expected_bands"]
+
+
+def test_a_ship_loads_the_maritime_bands_and_expects_them():
+    bands, site = lookup.for_profile("commercial_ship", BANDS, SITE)
+    assert len(bands) == len(BANDS) + len(MARITIME)
+    extra = lookup.load_profiles()["profiles"]["commercial_ship"]["extra_expected_bands"]
+    assert site["expected_bands"] == SITE["expected_bands"] + extra
+    assert SITE["expected_bands"] == lookup.load_site(lookup.DEFAULT_SITE)["expected_bands"]  # not changed in place
+
+
+def test_marine_radio_is_expected_on_a_ship_and_not_on_land():
+    vhf = signal(156.8, 16, "FM", hopping=False)
+    assert lookup.check_all([vhf], BANDS, SITE)[0]["triage"] == "unknown"
+    on_ship = lookup.check_all([vhf], BANDS, SITE, profile="commercial_ship")[0]
+    assert on_ship["triage"] == "expected"
+    assert on_ship["kind"] == "Ships & boats"
+
+
+def test_a_distress_beacon_needs_a_closer_look_under_its_own_title():
+    result = lookup.check_all([signal(406.05, 3)], BANDS, SITE, profile="commercial_ship")[0]
+    assert (result["triage"], result["title"], result["kind"]) == (
+        "needs_review",
+        "Possible distress beacon",
+        "Distress beacons",
+    )
+
+
+def test_an_unknown_profile_is_refused():
+    with pytest.raises(KeyError):
+        lookup.for_profile("pirate", BANDS, SITE)
+
+
+
+# --- Sign-in answers pick the site ------------------------------------------------------
+
+
+PROFILES = lookup.load_profiles()["profiles"]
+
+
+def options(profile, field):
+    return next(entry["options"] for entry in PROFILES[profile]["setup_fields"] if entry["id"] == field)
+
+
+@pytest.mark.parametrize("site_type", options("military_site_survey", "site_type"))
+def test_each_site_type_picks_a_site_profile(site_type):
+    files = lookup.site_files("military_site_survey", {"site_type": site_type, "region": "United States"})
+    expected = "site_power_plant.json" if site_type.startswith("Critical infrastructure") else "site.json"
+    assert [path.name for path in files] == [expected]
+
+
+def test_the_site_type_mapping_names_real_options():
+    assert set(lookup.SITE_TYPE_FILES) <= set(options("military_site_survey", "site_type"))
+
+
+@pytest.mark.parametrize(
+    ("profile", "region"),
+    [("military_site_survey", region) for region in options("military_site_survey", "region")]
+    + [("commercial_ship", region) for region in options("commercial_ship", "region")],
+)
+def test_each_region_picks_a_frequency_list(profile, region):
+    files = [path.name for path in lookup.site_files(profile, {"region": region})]
+    if region in ("United States", "US waters"):
+        assert files == ["site.json"]
+    else:
+        assert files == ["site.json", "site_example_overseas.json"]
+        site = lookup.site_for(profile, {"region": region})
+        assert site["frequency_list"].startswith("Example only")
+        assert "latitude" not in site and site["name"].endswith(region)
+
+
+def test_the_us_region_names_are_real_options():
+    regions = set(options("military_site_survey", "region")) | set(options("commercial_ship", "region"))
+    assert lookup.US_REGIONS <= regions
+
+
+def test_site_type_only_applies_to_the_military_profile():
+    files = lookup.site_files("commercial_ship", {"site_type": "Critical infrastructure (power, water, comms)"})
+    assert [path.name for path in files] == ["site.json"]
+
+
+def test_no_answers_keep_the_demo_site():
+    assert lookup.site_for() == lookup.load_site()
+    assert lookup.site_for("military_site_survey", {}) == lookup.load_site()
+
+
+def test_a_power_plant_does_not_expect_wifi_24_but_a_base_does():
+    wifi = signal(2437, 20000, "OFDM", hopping=False)
+    plant = {"site_type": "Critical infrastructure (power, water, comms)", "region": "United States"}
+    base = {"site_type": "Base perimeter", "region": "United States"}
+    assert lookup.check_all([wifi], profile="military_site_survey", fields=plant)[0]["triage"] == "unknown"
+    assert lookup.check_all([wifi], profile="military_site_survey", fields=base)[0]["triage"] == "expected"
+
+
+def test_overseas_lists_keep_868_and_what_the_site_type_uses():
+    plant = lookup.site_for(
+        "military_site_survey", {"site_type": "Critical infrastructure (power, water, comms)", "region": "Europe"}
+    )
+    assert "srd_868" in plant["expected_bands"]
+    assert "wifi_24" not in plant["expected_bands"]  # in the overseas list, but a power plant does not use it
+    assert plant["restricted"]  # the overseas list's restricted channel
+
+
+def test_868_mhz_is_expected_in_europe_and_not_in_the_us():
+    lora = signal(868.3, 125, "LoRa")
+    europe = lookup.check_all([lora], profile="military_site_survey", fields={"region": "Europe"})[0]
+    us = lookup.check_all([lora], profile="military_site_survey", fields={"region": "United States"})[0]
+    assert europe["triage"] == "expected"
+    assert us["triage"] != "expected"
+
+
+def test_a_ship_abroad_still_expects_marine_bands():
+    site = lookup.for_profile("commercial_ship", fields={"region": "Baltic"})[1]
+    assert {"marine_vhf", "ais", "srd_868"} <= set(site["expected_bands"])
+
+
+def test_provenance_names_every_site_file_used():
+    found = lookup.provenance(profile="military_site_survey", fields={"region": "Europe"})
+    assert found["versions"]["site_profile"].startswith("site.json sha256:")
+    assert " + site_example_overseas.json sha256:" in found["versions"]["site_profile"]
+
+
+def test_every_setup_field_says_what_it_changes():
+    for profile in PROFILES.values():
+        for field in profile["setup_fields"]:
+            assert field.get("hint"), field["id"]
+
+def test_check_says_where_the_signal_was_heard_and_its_band():
+    wifi = triage(signal(2437, 20000, "OFDM", hopping=False))
+    assert wifi["frequency_hz"] == 2437e6
+    assert wifi["band"] == "Wi-Fi 2.4 GHz"
+    lost = triage(signal(50, 10))
+    assert lost["frequency_hz"] == 50e6
+    assert lost["band"] is None
+
+
+def test_report_signals_carry_frequency_and_band_for_the_data_page():
+    report = _report([signal(98.7, 200, "FM")])
+    assert report["signals"][0]["frequency_hz"] == 98.7e6
+    assert report["signals"][0]["band"] == "FM radio broadcast"
+
+
+def test_bands_to_watch_puts_the_most_urgent_first():
+    site = {**SITE, "restricted": [{"name": "Test range", "low_mhz": 400, "high_mhz": 410, "why": "Range in use."}]}
+    watch = lookup.bands_to_watch(BANDS, site)
+    priorities = [entry["priority"] for entry in watch]
+    assert priorities == sorted(priorities, key=lookup.WATCH_PRIORITY.index)
+    assert watch[0] == {
+        "id": "Test range",
+        "name": "Test range",
+        "low_hz": 400e6,
+        "high_hz": 410e6,
+        "priority": "restricted",
+        "why": "Range in use.",
+    }
+    by_id = {entry["id"]: entry for entry in watch}
+    assert by_id["gnss_l1"]["priority"] == "any_signal"
+    assert by_id["drone_video_58"]["priority"] == "drone"
+    assert by_id["adsb_1090"]["priority"] == "safety"
+    assert all(entry["why"] for entry in watch)
+    # Ordinary bands are left out, and so are safety bands this site does not normally hear.
+    assert "wifi_24" not in by_id
+    assert "weather_radar_c" not in by_id

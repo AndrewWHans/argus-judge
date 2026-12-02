@@ -27,7 +27,7 @@ import lightgbm as lgb
 import numpy as np
 from sklearn.model_selection import StratifiedGroupKFold
 
-from finetune import augment
+from finetune import augment, room_dataset
 from finetune.radiohound_dataset import load
 from finetune.sources.common import ROOT
 from finetune.sources.radiohound import SERVICE
@@ -52,7 +52,8 @@ PARAMS = {
     "bagging_freq": 1,
     "lambda_l2": 1.0,
     "verbose": -1,
-    "num_threads": os.cpu_count() or 4,
+    # ARGUS_TRAIN_THREADS caps the cores used, so the computer stays usable while it trains.
+    "num_threads": int(os.environ.get("ARGUS_TRAIN_THREADS") or os.cpu_count() or 4),
     "seed": SEED,
 }
 ROUNDS = 300
@@ -61,16 +62,26 @@ ROUNDS = 300
 class Data:
     """Rows and features of one view, with label indices and group names as arrays."""
 
-    def __init__(self, view: str):
+    def __init__(self, view: str, rows: list[dict] | None = None, x: np.ndarray | None = None):
         self.view = view
-        self.rows, self.x = load(view)
+        self.rows, self.x = (rows, x) if rows is not None else load(view)
         self.fine = np.array([FINE.index(r["label_signal"]) for r in self.rows])
         self.coarse = np.array([COARSE.index(r["label_service"]) for r in self.rows])
         self.group = np.array([r["group"] for r in self.rows])
         self.power = np.array([r["power_dbm"] if r["power_dbm"] is not None else np.nan for r in self.rows])
+        # Room rows (finetune.room_dataset): always trained on, never in a lab split.
+        self.place = np.array([r.get("place") or "" for r in self.rows])
+        self.is_room = self.place != ""
 
     def where(self, groups) -> np.ndarray:
         return np.isin(self.group, list(groups))
+
+
+def combine(lab: Data, room: Data | None) -> Data:
+    """A lab view with the room rows appended (the lab view itself when there are none)."""
+    if room is None or not len(room.rows):
+        return lab
+    return Data(lab.view, lab.rows + room.rows, np.concatenate([lab.x, room.x]).astype(np.float32))
 
 
 def group_table(data: Data) -> dict[str, str]:
@@ -217,7 +228,7 @@ def oof(train: Data, evals: dict[str, Data], dev_groups: set, folds: list[set]) 
     """Out-of-fold logits on each evaluation view for the development groups."""
     out = {name: np.full((len(d.rows), len(FINE)), np.nan) for name, d in evals.items()}
     for fold in folds:
-        model = fit(train, train.where(dev_groups - fold))
+        model = fit(train, train.where(dev_groups - fold) | train.is_room)
         for name, d in evals.items():
             mask = d.where(fold)
             out[name][mask] = scores(model, d.x[mask])
@@ -228,8 +239,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--views", default="clean,all," + ",".join(f"no_{a}" for a in augment.ALL),
                         help="training views compared in the ablation")
+    parser.add_argument("--room", type=Path, default=room_dataset.OUT,
+                        help="room rows from finetune.room_dataset, added to every training set (default: %(default)s, if built)")
+    parser.add_argument("--no-room", action="store_true", help="train on the lab views only")
     args = parser.parse_args()
     started = time.time()
+    room = None
+    if not args.no_room and (args.room / f"{room_dataset.VIEW}.jsonl").is_file():
+        room = Data("room", *room_dataset.load(args.room))
+        print(f"room rows: {len(room.rows)} from {sorted(set(room.place))}", flush=True)
     clean, stress = Data("clean"), Data("stress")
     keys = group_table(clean)
     splits = split_groups(keys, 5, SEED)
@@ -244,7 +262,7 @@ def main() -> None:
     # 1. Augmentation ablation on out-of-fold scores.
     ablation, logits_by_view = [], {}
     for view in args.views.split(","):
-        train = clean if view == "clean" else Data(view)
+        train = combine(clean if view == "clean" else Data(view), room)
         logits = oof(train, evals, dev_groups, folds)
         logits_by_view[view] = logits
         s_clean = summary(logits["clean"][dev["clean"]], clean.fine[dev["clean"]], clean.coarse[dev["clean"]])
@@ -272,7 +290,9 @@ def main() -> None:
     # Thresholds come from the stress windows only: clean windows are most of the pool and
     # nearly all correct, so on the pool any threshold reaches the target and "unknown" never shows.
     stressed = np.arange(len(coarse)) >= dev["clean"].sum()
-    threshold = pick_threshold(conf[stressed], correct[stressed])
+    lab_best = clean if best == "clean" else Data(best)
+    places_report, room_conf, room_correct = leave_one_place_out(lab_best, room, temperature)
+    threshold = pick_threshold(np.concatenate([conf[stressed], room_conf]), np.concatenate([correct[stressed], room_correct]))
     fine_conf, fine_correct = p_cal.max(1), p_cal.argmax(1) == fine
     modulation_threshold = pick_threshold(fine_conf[stressed], fine_correct[stressed])
     report.append("## Calibration (development, out-of-fold, clean and stress pooled)\n")
@@ -280,15 +300,23 @@ def main() -> None:
                   f"{pct(ece(pc_raw.max(1), pc_raw.argmax(1) == coarse))} before, {pct(ece(conf, correct))} after.\n")
     report.append(reliability(conf, correct))
     report.append(f"\nUnknown threshold: **{threshold:.2f}** (lowest with at least {TARGET_ACCURACY:.0%} accuracy when answered "
-                  f"on the stress windows). Modulation threshold: **{modulation_threshold:.2f}**.\n")
+                  f"on the stress windows{' and the held-out room places' if room is not None else ''}). "
+                  f"Modulation threshold: **{modulation_threshold:.2f}**.\n")
     report.append("Clean and stress pooled:\n")
     report.append(coverage_table(conf, correct))
     report.append("\nStress only:\n")
     report.append(coverage_table(conf[stressed], correct[stressed]))
 
+    if places_report:
+        report.append("\n## Room recordings: leave one place out\n")
+        report.append("Rule-labelled detections from our own recordings (`finetune/room_dataset.py`). Each place is "
+                      "scored by a model trained on the lab view plus the *other* places, next to the same model "
+                      "trained on the lab view alone. Accuracy is the demo class before \"unknown\".\n")
+        report.append(places_report)
+
     # 3. The development model on the test groups.
-    train = clean if best == "clean" else Data(best)
-    model = fit(train, train.where(dev_groups))
+    train = combine(lab_best, room)
+    model = fit(train, train.where(dev_groups) | train.is_room)
     report.append("\n## Test groups (never used for any choice)\n")
     for name, d in evals.items():
         mask = d.where(test_groups)
@@ -338,7 +366,9 @@ def main() -> None:
         "threshold": threshold,
         "modulation_threshold": modulation_threshold,
         "training_view": best,
-        "trained_on": "every RadioHound group (2026-11 release); report numbers come from the development model",
+        "trained_on": "every RadioHound group (2026-11 release)"
+                      + (f" plus rule-labelled room recordings ({', '.join(sorted(set(room.place)))})" if room is not None else "")
+                      + "; report numbers come from the development model",
         "seed": SEED,
     }
     (MODEL_DIR / "meta.json").write_text(json.dumps(meta, indent=1))
@@ -348,6 +378,34 @@ def main() -> None:
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text("\n".join(report) + "\n")
     print(f"saved {MODEL_DIR}, report {REPORT} ({time.time() - started:.0f} s)")
+
+
+def place_splits(room: Data) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """(place, train mask, test mask) over the room rows: each place tested by a model that never saw it."""
+    return [(place, room.place != place, room.place == place) for place in sorted(set(room.place))]
+
+
+def leave_one_place_out(lab: Data, room: Data | None, temperature: float) -> tuple[str, np.ndarray, np.ndarray]:
+    """Report table, and calibrated confidence and correctness of every held-out room row."""
+    if room is None or not len(room.rows):
+        return "", np.zeros(0), np.zeros(0, bool)
+    lab_only = fit(lab, np.ones(len(lab.rows), bool))
+    rows, confs, corrects = [], [], []
+    for place, train_mask, test_mask in place_splits(room):
+        others = Data(room.view, [r for r, keep in zip(room.rows, train_mask) if keep], room.x[train_mask])
+        train = combine(lab, others)
+        model = fit(train, np.ones(len(train.rows), bool))
+        x, true = room.x[test_mask], room.coarse[test_mask]
+        pc = coarse_of(softmax(scores(model, x) / temperature))
+        pc_lab = coarse_of(softmax(scores(lab_only, x) / temperature))
+        pred, pred_lab = pc.argmax(1), pc_lab.argmax(1)
+        confs.append(pc.max(1))
+        corrects.append(pred == true)
+        for c in sorted(set(true)):
+            inside = true == c
+            rows.append((place, COARSE[c], int(inside.sum()), pct(np.mean(pred_lab[inside] == c)), pct(np.mean(pred[inside] == c))))
+    table_text = table(("held-out place", "class", "detections", "lab only", "lab + other places"), rows)
+    return table_text, np.concatenate(confs), np.concatenate(corrects)
 
 
 def holdout(train: Data, evals: dict[str, Data], keys: dict, is_test, temperature, threshold, signals_only=False) -> str:

@@ -1,0 +1,533 @@
+{
+  "version": 1,
+  "verified": "2026-12-01",
+  "card_order": [
+    "title",
+    "urgency",
+    "detected",
+    "do_now",
+    "characteristics",
+    "contacts",
+    "report_info",
+    "dont",
+    "why_it_matters",
+    "reasons"
+  ],
+  "urgency_labels": {
+    "urgent": "Act now",
+    "soon": "Check soon",
+    "log": "Log it"
+  },
+  "llm_rules": [
+    "The decision tree decides the verdict. Never change it.",
+    "Use only the facts, playbook entry and profile given. Never invent phone numbers, contacts, frequencies or steps.",
+    "Fill {placeholders} from the facts; if a fact is missing, leave it out.",
+    "Argus only listens. Never suggest transmitting, jamming or countering a signal.",
+    "If a configurable contact has no phone set, write 'not set up yet' and show the next contact.",
+    "Keep each step to one short sentence. Plain English for non-experts.",
+    "Return the card fields as JSON; the app renders them. If the model is slow or offline, the app shows the playbook text as written."
+  ],
+  "reviews": [
+    {
+      "id": "possible_jamming",
+      "title": "Possible jamming",
+      "urgency": "urgent",
+      "triggers": [
+        "judge: noise-floor rise",
+        "wide signal (over 1 MHz) with no known source in a band you rely on"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees the background noise rising across {band_name} ({frequency}). That is what jamming looks like.",
+        "commercial_ship": "Argus sees the background noise rising across {band_name} ({frequency}). That is what jamming looks like."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Tell your team leader now.",
+          "Check whether radios or GPS on site are degraded.",
+          "Keep recording: note the time it started and stopped.",
+          "Call your unit spectrum manager / S6 with the report below. They start a JSIR report if needed."
+        ],
+        "commercial_ship": [
+          "Tell the officer of the watch now.",
+          "Check GPS, AIS and radio for loss or errors.",
+          "Cross-check position with radar, visual bearings and dead reckoning.",
+          "Log the time, position and duration, then report (contacts below)."
+        ]
+      },
+      "dont": [
+        "Do not transmit or try to counter the signal. Argus only listens.",
+        "Do not assume it is hostile: tests and faulty equipment cause this too."
+      ],
+      "why_it_matters": "Jamming can cut GPS, radios and data links. Early reports help others nearby and find the source.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "gnss_band_signal",
+      "title": "Signal in the GPS band",
+      "urgency": "urgent",
+      "triggers": [
+        "site check: gnss_l1 (alert_any_signal)",
+        "classifier: gnss_jammer"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees a signal in the GPS band ({frequency}). Real GPS signals are too weak to see, so this may be interference or jamming.",
+        "commercial_ship": "Argus sees a signal in the GPS band ({frequency}). Real GPS signals are too weak to see, so this may be interference or jamming."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Check if GPS receivers on site lose their fix or show wrong positions.",
+          "Tell your team leader.",
+          "Report to your unit spectrum manager / S6."
+        ],
+        "commercial_ship": [
+          "Check the GPS: lost fix, jumping position or impossible speed?",
+          "Cross-check position with radar, visual bearings and dead reckoning.",
+          "Check the NAVCEN GPS testing schedule: it may be planned testing.",
+          "Report to the contacts below with time, position and what failed."
+        ]
+      },
+      "dont": [
+        "Do not rely on GPS alone until it is cleared.",
+        "Do not transmit."
+      ],
+      "why_it_matters": "Ships and units depend on GPS for position and timing. Spoofing can show a false position that looks normal.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) and position at the start",
+        "Track while it lasted",
+        "Which systems lost GPS or showed errors",
+        "Other navigation used and how accurate it was",
+        "What Argus measured and screenshots"
+      ],
+      "raise_in_regions": {
+        "urgency": "urgent",
+        "regions": [
+          "Europe",
+          "Middle East",
+          "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf",
+          "Mediterranean",
+          "Black Sea",
+          "Baltic"
+        ]
+      }
+    },
+    {
+      "id": "unexpected_drone_link",
+      "title": "Possible drone link",
+      "urgency": "urgent",
+      "triggers": [
+        "classifier: drone_link",
+        "judge: wifi-hopping",
+        "site check: drone_link band with hopping"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees a hopping signal at {frequency} that looks like a drone control or video link, and this site does not expect one.",
+        "commercial_ship": "Argus sees a hopping signal at {frequency} that looks like a drone control or video link."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Tell your team leader now (force protection).",
+          "Look and listen for a drone; note direction if seen.",
+          "Keep Argus recording to see if it moves or stops.",
+          "Report to your chain of command."
+        ],
+        "commercial_ship": [
+          "Tell the officer of the watch.",
+          "Look for a drone around the ship; note bearing and time.",
+          "In a security-risk area, follow the ship security plan and report to UKMTO or NSC."
+        ]
+      },
+      "dont": [
+        "Do not try to jam or interfere with the drone.",
+        "Argus cannot tell where the drone is or who flies it."
+      ],
+      "why_it_matters": "Small drones are used for surveillance and attacks. The link is often the first sign one is nearby.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "unauthorized_device",
+      "title": "Device not on the list",
+      "title_by_profile": {
+        "commercial_ship": "Not on the ship's list",
+        "military_site_survey": "Not on the site's list"
+      },
+      "urgency": "soon",
+      "raise_after_s": {
+        "seconds": 600,
+        "urgency": "urgent"
+      },
+      "triggers": [
+        "classifier: wifi or bluetooth (Wi-Fi only when Wi-Fi frames are confirmed)",
+        "an authorised-devices list was added, and the device is not on it"
+      ],
+      "detected": {
+        "commercial_ship": "Argus hears a {device} device at {frequency} that is not on the ship's list of authorised devices.",
+        "military_site_survey": "Argus hears a {device} device at {frequency} that is not on the site's list of authorised devices."
+      },
+      "do_now": {
+        "commercial_ship": [
+          "Find the device.",
+          "Check it is authorised.",
+          "Report it to the officer of the watch."
+        ],
+        "military_site_survey": [
+          "Find the device.",
+          "Check it is authorised.",
+          "Report it to your team leader."
+        ]
+      },
+      "dont": [
+        "Do not jam or switch off someone else's device. Argus only listens.",
+        "Do not assume it is hostile: visitors' phones and new equipment are common."
+      ],
+      "why_it_matters": "An unknown router or tracker on board or on site can leak positions or data, or carry an unapproved satellite link.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "distress_beacon",
+      "title": "Possible distress beacon",
+      "urgency": "urgent",
+      "triggers": [
+        "site check: epirb_406"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees a signal at {frequency}, the band used by emergency distress beacons.",
+        "commercial_ship": "Argus sees a signal at {frequency}, the band used by emergency distress beacons (EPIRB / PLB)."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Tell your team leader now.",
+          "Report up the chain of command: it may be a real emergency."
+        ],
+        "commercial_ship": [
+          "Tell the officer of the watch now.",
+          "Check the ship's own EPIRB is not activated by mistake.",
+          "Follow GMDSS distress procedures if it is real."
+        ]
+      },
+      "dont": [
+        "Do not ignore it.",
+        "Do not switch off another ship's or person's beacon."
+      ],
+      "why_it_matters": "A real beacon means someone may be in danger.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "ais_band_anomaly",
+      "title": "Unusual activity on the AIS channels",
+      "urgency": "soon",
+      "triggers": [
+        "site check: ais band with unexpected width or pattern"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees unusual activity on the AIS ship-tracking channels ({frequency}).",
+        "commercial_ship": "Argus sees unusual activity on the AIS ship-tracking channels ({frequency})."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Note it and tell your spectrum manager / S6."
+        ],
+        "commercial_ship": [
+          "Compare the AIS targets on your display with radar and visual contacts.",
+          "Look for ghost targets or ships in impossible places.",
+          "Report ghost or fake AIS targets to NAVCEN."
+        ]
+      },
+      "dont": [
+        "Do not switch off your own AIS unless the ship security plan says so."
+      ],
+      "why_it_matters": "Fake AIS targets can hide real ships or invent ones that are not there.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "protected_band_activity",
+      "title": "Unexpected signal in a safety band",
+      "urgency": "soon",
+      "triggers": [
+        "site check: flag protected and signal not expected"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees a signal in {band_name} ({frequency}), a safety-of-life band, that does not match what normally uses it.",
+        "commercial_ship": "Argus sees a signal in {band_name} ({frequency}), a safety-of-life band, that does not match what normally uses it."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Check the site profile: is there an airport, radar or test range nearby?",
+          "If not, report to your spectrum manager / S6."
+        ],
+        "commercial_ship": [
+          "Check: is there a port radar, airport or naval vessel nearby?",
+          "If not, log it and report it with your next routine report."
+        ]
+      },
+      "dont": [
+        "Listen only: never transmit in these bands."
+      ],
+      "why_it_matters": "These bands carry aviation, radar and distress traffic that people's safety depends on.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "unknown_signal",
+      "title": "Unknown signal",
+      "urgency": "log",
+      "triggers": [
+        "site check: unknown",
+        "judge: not-in-profile"
+      ],
+      "detected": {
+        "military_site_survey": "Argus sees a signal at {frequency} that it cannot match to anything expected at this site.",
+        "commercial_ship": "Argus sees a signal at {frequency} that it cannot match to anything expected here."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Keep recording for a few minutes.",
+          "Add it to the survey log; flag it if it repeats or grows."
+        ],
+        "commercial_ship": [
+          "Keep recording.",
+          "Log it; flag it if it repeats or affects any equipment."
+        ]
+      },
+      "dont": [
+        "Do not treat unknown as hostile. Most unknowns are ordinary devices."
+      ],
+      "why_it_matters": "Unknowns are leads, not alarms. A repeating unknown is worth an analyst's look.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "low_confidence",
+      "title": "Argus is not sure",
+      "urgency": "log",
+      "triggers": [
+        "classifier: label unknown or confidence below threshold"
+      ],
+      "detected": {
+        "military_site_survey": "Argus found a signal at {frequency} but is not confident what it is ({confidence} sure).",
+        "commercial_ship": "Argus found a signal at {frequency} but is not confident what it is ({confidence} sure)."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Rescan the band.",
+          "Save the recording for later analysis (Package for HQ)."
+        ],
+        "commercial_ship": [
+          "Rescan the band.",
+          "Save the recording for later analysis."
+        ]
+      },
+      "dont": [
+        "Do not act on the guessed label."
+      ],
+      "why_it_matters": "A low-confidence guess can be wrong; a second look or an expert review settles it.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    },
+    {
+      "id": "layers_disagree",
+      "title": "Checks disagree",
+      "urgency": "log",
+      "triggers": [
+        "combined verdict: agree is false"
+      ],
+      "detected": {
+        "military_site_survey": "Argus's two checks disagree about the signal at {frequency}. It is showing the more cautious result.",
+        "commercial_ship": "Argus's two checks disagree about the signal at {frequency}. It is showing the more cautious result."
+      },
+      "do_now": {
+        "military_site_survey": [
+          "Follow the more cautious result shown.",
+          "Save the recording so an analyst can settle it."
+        ],
+        "commercial_ship": [
+          "Follow the more cautious result shown.",
+          "Save the recording for later review."
+        ]
+      },
+      "dont": [],
+      "why_it_matters": "When the checks disagree, being cautious costs less than missing a threat.",
+      "characteristics": [
+        "frequency",
+        "bandwidth",
+        "strength_vs_noise",
+        "distance",
+        "pattern",
+        "first_seen",
+        "duration",
+        "classifier_label",
+        "classifier_confidence",
+        "site_check",
+        "judge"
+      ],
+      "report_info": [
+        "Time (UTC) it started and how long it lasted",
+        "Your position (lat/long) or site name",
+        "What Argus measured: frequency, width, strength",
+        "Which of your systems were affected, if any",
+        "Screenshots of the Argus report"
+      ]
+    }
+  ]
+}

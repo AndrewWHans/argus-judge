@@ -1,0 +1,28 @@
+{
+  "source": "Gabriel's PR #17 notes (finetune/README.md, pipeline/signal_rules.py), 2026-12-02",
+  "model": "models/signal-classifier/ (room-trained)",
+  "statuses": ["open", "in_progress", "fixed"],
+  "issues": [
+    {
+      "id": "wifi_rule_fires_on_noise",
+      "title": "The Wi-Fi reference rule fires on noise",
+      "detail": "The rule that labels Wi-Fi in room recordings (wide, flat, on a Wi-Fi channel) also matched the noise floor overnight, which is flat too, and never a clear Wi-Fi frame. It is switched off, so the room data has no Wi-Fi and Wi-Fi has not been checked at a new place.",
+      "fix": "Label Wi-Fi from detected Wi-Fi frames instead (pipeline/signal_level.py wifi_frames), then add it to the room training set. Argus already flags an unlisted Wi-Fi device only when frames are confirmed.",
+      "status": "open"
+    },
+    {
+      "id": "lte_fm_weak_at_new_places",
+      "title": "LTE and FM are weak at a new place",
+      "detail": "At places the model never trained on, phone-network (LTE) and FM signals are often missed (see the per-place table). The data has only two LTE carriers and mostly one FM station.",
+      "fix": "Record more places with different phone carriers and FM stations, and retrain.",
+      "status": "open"
+    },
+    {
+      "id": "lab_signals_are_imitations",
+      "title": "Lab signals are imitations of real ones",
+      "detail": "The generator's Wi-Fi, LTE and Bluetooth are 2-10 MHz imitations, not real 20 MHz Wi-Fi, 5-20 MHz LTE or BLE, and the stress view is simulated. Lab scores show the classes can be told apart, not that they hold up in a real room.",
+      "fix": "Rely on the per-place results for real-world trust, and grow them with each new recording.",
+      "status": "open"
+    }
+  ]
+}

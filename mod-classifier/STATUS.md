@@ -102,6 +102,8 @@ cd mod-classifier
 `.venv-ui` must match CRC's library versions, because kNN and LightGBM are pickles: numpy 2.5.4, scipy 1.18.1, scikit-learn 1.9.1, lightgbm 4.7.0, onnxruntime 1.31.1 (no torch).
 Results on 8 real test samples: DJI drone link, Parrot Wi-Fi, LoRa and both jammers correct; rtl_433 13 of 20 bursts `other_ism`; Yuneec 5.7 GHz called `wifi` (its label is undecided). Sample files are git-ignored and not in the repo.
 
+Live input: `ui/live_cli.py` records from a local HackRF and classifies each burst with the RadioHound classifier (`pipeline/signal_classifier.py`) by default, or with these models via `--classifier mod` (setup and commands in [ui/README.md](ui/README.md#live-hackrf-test-cli)). Not yet wired into the page.
+
 ## 5. The data
 
 All public recordings, real IQ. 13 datasets in `configs/taxonomy.toml`: tampere, dronerf, nist_wifi_bt, occupancy, dronedetect, fgi_jammer, gateman, triangular_l1, loraiq, drexel_cbrs_radar, adsb (not used: needs IEEE DataPort login), nist_radar, rtl_433 (no licence stated; used by Odon's decision).
