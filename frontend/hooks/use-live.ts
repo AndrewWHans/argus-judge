@@ -2,10 +2,10 @@
 
 import { create } from "zustand";
 
-import { useAnalysis } from "@/hooks/use-analysis";
+import { useAddedFiles } from "@/hooks/use-added-files";
 import { currentProfile, siteAnswers } from "@/hooks/use-profile";
 import { EXAMPLE_ALERT_ID, exampleAlert } from "@/lib/example-alert";
-import { filesForScan } from "@/lib/laya-files";
+import { knownEmitters } from "@/lib/added-files";
 import { type Alert, type Device, EMPTY_SNAPSHOT, type Snapshot } from "@/lib/signals";
 
 export const LISTENING_POLL_MS = 750;
@@ -73,7 +73,7 @@ export function liveRole() {
   return {
     profile: currentProfile()?.id ?? null,
     setup: siteAnswers(),
-    emitters: filesForScan(useAnalysis.getState().files).emitters,
+    emitters: knownEmitters(useAddedFiles.getState().files),
   };
 }
 

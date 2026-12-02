@@ -1,8 +1,8 @@
 /**
  * Plain helpers for the Data page's Air View (components/data-page.tsx). Everything here is
- * computed from what the Laya service returned; nothing is estimated or made up.
+ * computed from what the Argus service returned; nothing is estimated or made up.
  */
-import type { SiteGroup, SiteReport } from "../hooks/use-analysis";
+import type { SiteGroup, SiteReport } from "./report-types";
 
 export type Tone = "ok" | "warn" | "bad" | "idle";
 

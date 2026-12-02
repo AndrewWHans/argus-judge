@@ -41,7 +41,7 @@ function save(state: SavedProfile) {
 /**
  * Who is using Argus. A demo sign-in: no account, nothing leaves this computer. The
  * answers (region, phone numbers) are kept in this browser and sent only to the local
- * Laya service, to fill in review cards.
+ * Argus service, to fill in review cards.
  */
 export const useProfile = create<ProfileState>((set, get) => ({
   ...EMPTY_SAVED,
@@ -105,14 +105,14 @@ export const useProfile = create<ProfileState>((set, get) => ({
 /** The answers that pick the site and frequency list (SITE_FIELDS in pipeline/lookup.py). */
 export const SITE_FIELDS = ["site_type", "region"] as const;
 
-/** Only the site answers, filled in: what a scan sends. Phone numbers stay out of it. */
+/** Only the site answers, filled in: what the live requests send. Phone numbers stay out of it. */
 export function siteAnswers(fields: ProfileFields | undefined = currentProfile()?.fields): ProfileFields {
   return Object.fromEntries(
     SITE_FIELDS.flatMap((key) => (fields?.[key]?.trim() ? [[key, fields[key].trim()]] : [])),
   );
 }
 
-/** The signed-in role's id and answers, for requests to the Laya service. */
+/** The signed-in role's id and answers, for requests to the Argus service. */
 export function currentProfile(): { id: string; fields: ProfileFields } | null {
   const { active, fields } = useProfile.getState();
   return active ? { id: active, fields: fields[active] ?? {} } : null;

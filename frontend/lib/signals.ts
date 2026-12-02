@@ -1,5 +1,5 @@
 // What the live radio reports (GET /api/pipeline/live), and plain words for it.
-import type { SiteReport } from "@/hooks/use-analysis";
+import type { SiteReport } from "@/lib/report-types";
 
 export type Signal = {
   frequency_hz: number;

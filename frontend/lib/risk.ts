@@ -1,5 +1,5 @@
 /**
- * The scan as risk levels (pipeline/risk.py): what the report, the Scan page's log and
+ * The scan as risk levels (pipeline/risk.py): what the report, its scan log and
  * Package for HQ show. Types and pure helpers, tested in risk.test.ts.
  */
 import { translate, translateKind, type Language, type MessageKey } from "./i18n";
