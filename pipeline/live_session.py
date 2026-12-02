@@ -127,6 +127,7 @@ def radio_rig(source):
             "peak_db": round(result.peak_db, 1),
             "bursts": result.bursts,
             "hidden": result.hidden,
+            "wifi": result.wifi,  # Wi-Fi frames at a Wi-Fi stop: count, strongest level, rough distance
         }
 
     device["stops"] = len(stops)
@@ -146,6 +147,9 @@ def _signal(burst):
         "rule_class": burst.get("rule_class") or "",
         "triage": triage.get("triage", ""),
         "site_title": triage.get("title", ""),
+        # Signal strength (dB, receive gain removed) and, for calibrated Bluetooth, a rough distance.
+        "level_db": burst.get("level_db"),
+        "distance": burst.get("distance") or "",
     }
 
 
@@ -248,6 +252,7 @@ class LiveSession:
                 "span_hz": result.get("span_hz", 20e6),
                 "peak_db": result.get("peak_db", 0.0),
                 "hidden": result.get("hidden", 0),
+                "wifi": result.get("wifi"),
                 "updated_at": self.clock(),
                 "signals": sorted((_signal(b) for b in bursts), key=lambda s: -s["snr_db"]),
             }

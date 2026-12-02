@@ -178,3 +178,18 @@ def test_device_route_probes_only_when_idle(client, monkeypatch):
     assert len(calls) == 1  # cached
     replay = client.get("/live/device", params={"source": "replay"}).json()
     assert replay["kind"] == "replay"
+
+
+def test_context_gives_rough_distances_and_wifi_frames():
+    from pipeline.live_context import RULES, _stop_lines
+
+    stop = {"name": "BLE adv ch 38", "frequency_hz": 2429e6, "seen": [],
+            "signals": [{"class": "bluetooth", "frequency_hz": 2426e6, "bandwidth_hz": 1e6, "snr_db": 25.0,
+                         "confidence": 0.9, "guess": "bluetooth", "rule_class": "bluetooth", "distance": "~1-3 m"}],
+            "wifi": {"frames": 7, "strongest_db": -60.0, "distance": "~3-10 m", "saturated": False}}
+    text = "\n".join(_stop_lines(stop))
+    assert "roughly 1-3 m away (from signal strength)" in text
+    assert "Wi-Fi frames in the latest look: 7; the strongest is roughly 3-10 m away" in text
+    assert "never give a direction" in RULES
+    bare = dict(stop, signals=[dict(stop["signals"][0], distance="")], wifi={"frames": 0})
+    assert "away" not in "\n".join(_stop_lines(bare))

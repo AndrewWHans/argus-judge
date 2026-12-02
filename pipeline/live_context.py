@@ -27,6 +27,7 @@ RULES = """How to answer:
 - The "rule" is a separate hand-written check shown for reference; when it disagrees with the model, mention both.
 - Only the alerts above need a look. A site-check note on a single signal is a detail, not an alert; when there are no alerts, say nothing unusual was seen.
 - Alerts mean "needs a look", never "hostile" or "attack". Give the reason and the next step from the alert.
+- Distances come from signal strength alone: rough (a factor of 2 either way is normal; walls and people change it) and they never give a direction. Say "roughly" and give the range as written. With no distance, say it is not calibrated.
 - Use plain words for people who are not radio experts. Give frequencies in MHz or GHz."""
 
 
@@ -67,9 +68,17 @@ def _stop_lines(stop):
             text += f"; rule check says {name(signal['rule_class'])}"
         if signal.get("triage"):
             text += f"; site check: {GROUP_WORDS.get(signal['triage'], signal['triage'])}"
+        if signal.get("distance"):
+            text += f"; roughly {signal['distance'].lstrip('~')} away (from signal strength)"
         lines.append(text + ".")
     if len(signals) > MAX_SIGNALS_PER_STOP:
         lines.append(f"  ...and {len(signals) - MAX_SIGNALS_PER_STOP} weaker signals.")
+    wifi = stop.get("wifi") or {}
+    if wifi.get("frames"):
+        text = f"  Wi-Fi frames in the latest look: {wifi['frames']}"
+        if wifi.get("distance"):
+            text += f"; the strongest is roughly {wifi['distance'].lstrip('~')} away (from signal strength)"
+        lines.append(text + ".")
     return lines
 
 
