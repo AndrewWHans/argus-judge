@@ -16,3 +16,11 @@ mod-classifier/runs/
 # and stay tracked. Add a new run the same way, on purpose.
 mod-classifier/.venv-ui/
 mod-classifier/ui/samples/
+
+# RadioHound recordings: fetched with `python -m collect.dataset fetch`, not committed
+data/radiohound/
+data/radiohound-dryrun/
+data/radiohound*.log
+data/radiohound-ambient/
+data/radiohound-room/
+data/radiohound-*.tar.gz
