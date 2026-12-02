@@ -70,7 +70,8 @@ sliced remotely.
 ## Live HackRF (test CLI)
 
 `ui/hackrf.py` records from a HackRF One plugged into this computer, `ui/live.py`
-runs one pass over a list of frequencies (the function the app will call), and
+runs one pass over a list of frequencies (the app calls it through `pipeline/live_session.py`
+and `POST /live/start`), and
 `ui/live_cli.py` shows the result in the terminal. **Receive only:** nothing here
 transmits.
 

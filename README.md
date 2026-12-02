@@ -2,7 +2,7 @@
 
 ![Argus: plain-language answers about the radio spectrum, running locally](documentation/assets/01-hero.png)
 
-Argus tells a radio operator who is not an RF expert what signals are in a capture, in plain language, on their own machine. They upload a list of observed signals, a fine-tuned model names each one, and a local chat answers questions about the result and points out the ones that look wrong.
+Argus tells someone who is not an RF expert what signals are on the air around them, in plain language, on their own machine. A HackRF listens to the room, a classifier names each signal (Wi-Fi, FM radio, Bluetooth, ...), Argus raises an alert the moment something needs a look, and a local chat explains it all. It can also classify a list of observed signals from a file with a fine-tuned Laya model.
 
 Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one computer, with no cloud service.
 
@@ -16,16 +16,20 @@ Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one
 
 ## What it does
 
+**Live (the app).** Press **Listen**. Argus visits 12 everyday frequencies in turn with a HackRF (receive only) and shows, for each one, what it hears over the last few passes. Alerts come first: something on GPS or a restricted band, a wide signal that never stops in a shared band (possible jamming), or an unknown signal that keeps coming back. Each alert says why it stands out and what to check next, never "hostile". **Replay** plays saved recordings instead of the radio. The chat answers questions such as "Is anything unusual?" from what was heard. See [frontend/README.md](frontend/README.md).
+
+**From a file (API and command line).**
+
 ![The four steps: add knowledge, add data, Run Laya, ask](documentation/assets/02-workflow.png)
 
-1. **Add a knowledge file.** It holds the question to ask about every signal and a one-line description of each possible answer. This is where the RF expertise lives, written once by someone who has it.
-2. **Add a data file.** A list of observed signals, each with a centre frequency, a bandwidth and a modulation.
-3. **Press Run Laya.** A fine-tuned [Laya](https://github.com/NandhaKishorM/laya) model reads each observation and picks one of the answers, with a confidence.
-4. **Ask.** A local chat model answers questions such as "Summarize the classification" or "Report anomalies and low-confidence signals", using only what the classifier found.
+1. **A knowledge file** holds the question to ask about every signal and a one-line description of each possible answer. This is where the RF expertise lives, written once by someone who has it.
+2. **A data file** is a list of observed signals, each with a centre frequency, a bandwidth and a modulation.
+3. **Laya runs.** A fine-tuned [Laya](https://github.com/NandhaKishorM/laya) model reads each observation and picks one of the answers, with a confidence (`POST /classify` or `python -m pipeline`).
+4. **Ask.** The chat answers from the result, using only what the classifier found.
 
 ## Quick start
 
-You need Python 3.12, Node 22, [Ollama](https://ollama.com) running, and the fine-tuned checkpoint in `models/laya-rf-modes` at the repository root. The checkpoint is about 800 MB and is not committed: train it with [finetune/README.md](finetune/README.md), or copy the folder from the machine that did.
+You need Python 3.12, Node 22 and [Ollama](https://ollama.com) running. For the radio, a HackRF One with `hackrf_transfer` on `PATH`; Replay needs none. Classifying files with Laya also needs the fine-tuned checkpoint in `models/laya-rf-modes` (about 800 MB, not committed: train it with [finetune/README.md](finetune/README.md), or copy the folder from the machine that did).
 
 ```bash
 # from the repository root
@@ -39,16 +43,7 @@ npm install
 npm run dev
 ```
 
-Then open <http://localhost:3000>. `npm run dev` starts the web app, the chat agent and the Laya service together.
-
-In the Library:
-
-1. Under **Knowledge**, add [data/data-full.json](data/data-full.json).
-2. Under **Data**, add [data/observations-full.jsonl](data/observations-full.jsonl).
-3. Press **Run Laya**. The chat is paused while the classifier runs.
-4. When the Library shows **Active**, ask the chat what it found.
-
-The first 100 rows are classified. Ask the chat to analyze the remaining rows, or a different number, and it runs Laya on that slice and summarizes it. **Clear**, or removing a file the result came from, drops the result.
+Then open <http://localhost:3000>, choose **Radio** or **Replay** at the top right, and press **Listen**. `npm run dev` starts the web app, the chat agent and the Argus service together.
 
 ## Input files
 
@@ -82,9 +77,9 @@ Orange arrows are a classification run. Blue arrows are a chat turn. The dashed 
 
 | Process | Address | Job |
 |---|---|---|
-| Next.js app | `localhost:3000` | The page: the Library and the chat. Forwards file uploads to the Laya service |
+| Next.js app | `localhost:3000` | The page: live listening, alerts and the chat. Forwards requests to the Argus service |
 | LangGraph agent | `localhost:2024` | Builds each chat turn ([frontend/backend/agent.ts](frontend/backend/agent.ts)) |
-| Laya service | `localhost:8000` | Checks the files, runs the classifier, keeps the current result ([pipeline/server.py](pipeline/server.py)) |
+| Argus service | `localhost:8000` | Listens with the HackRF and raises alerts; checks files and runs Laya; keeps the current result ([pipeline/server.py](pipeline/server.py)) |
 | Ollama | `localhost:11434` | Runs the chat model |
 
 **A run.** The service checks both files, then rewrites each observation as one sentence in the same words the answer descriptions use, such as `shortwave (HF) band, centered at 14.1 MHz, 349 Hz wide, MFSK modulation.` Laya reads that sentence next to the question and its options and returns one option and a confidence.
@@ -111,6 +106,9 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 |---|---|
 | `POST /classify` | Takes `{"knowledge": {"name", "text"}, "data": {"name", "text"}}`, where each side can also be a list of files. Runs Laya on the first 100 rows and makes the result the current one |
 | `POST /reclassify` | Takes `{"count"?, "remaining"?}` and runs Laya again on the files from the last `/classify`. `remaining` starts after the current result; a `count` is how many rows, from the start unless `remaining` is set |
+| `POST /live/start` | Takes `{"source": "radio"}` (the HackRF) or `{"source": "replay"}` (saved recordings in `ARGUS_REPLAY_DIR`) and starts listening. Refused while already listening. Receive only |
+| `POST /live/stop` | Stops listening |
+| `GET /live` | What has been heard: per frequency, the spectrum, the latest signals and the labels over the last 5 passes, plus the alerts (`pipeline/live_alerts.py`). Each result also becomes the current result for the chat |
 | `GET /context` | The current result as the text the chat model answers from, and whether a run is in progress |
 | `DELETE /context` | Forgets the current result and the stored files |
 | `GET /health` | Answers `{"status": "ok"}` |
@@ -128,8 +126,9 @@ One result is kept at a time, in memory. A second run started while one is going
 | Laya service address | `PIPELINE_API_URL` in `frontend/.env.local` | `http://127.0.0.1:8000` |
 | Observations per run | `MAX_OBSERVATIONS` in `pipeline/inputs.py` | 100 |
 | Site profile for the site check | `ARGUS_SITE` environment variable (a site file) | `data/context/site.json` |
+| Recordings for Replay | `ARGUS_REPLAY_DIR` environment variable (a folder of `.sigmf-meta` files) | `mod-classifier/captures/2026-12-02-room-night` |
 
-The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. The model has to support tool calling, which the chat uses to classify another slice of rows. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
+The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
 
 ## The model
 
@@ -213,7 +212,7 @@ python -m pytest tests
 | Path | What is there |
 |---|---|
 | [pipeline/](pipeline/) | The classifier wrapper, file checks, chat context and the HTTP service |
-| [frontend/](frontend/) | The dashboard: Library, chat, the LangGraph agent and the proxies |
+| [frontend/](frontend/) | The app: live listening, alerts, chat, the LangGraph agent and the proxies |
 | [finetune/](finetune/) | Data converters, dataset builder, training and evaluation scripts |
 | [data/](data/) | The knowledge files, the 774 test observations and the training observations |
 | [tests/](tests/) | Tests for file checking, the chat context, checkpoint selection and the HTTP service |

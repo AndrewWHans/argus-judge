@@ -136,17 +136,15 @@ Open http://localhost:3000.
 
 To start one process at a time, from `frontend/`: `npm run dev:frontend`, `npm run dev:backend`, and `npm run dev:pipeline`.
 
-## 6. Run a classification
+## 6. Listen
 
-In the dashboard Library:
+1. At the top right, choose **Radio** with the HackRF plugged in (`hackrf_transfer` must be on `PATH`), or **Replay** to play saved recordings with no radio. Replay reads `ARGUS_REPLAY_DIR`, default `mod-classifier/captures/2026-12-02-room-night`.
+2. Press **Listen**. The frequency rows fill in within a few seconds, and the pass counter goes up.
+3. Alerts appear at the top as soon as they are raised. **Show example alert** (or Shift+A) adds a made-up one, labelled as simulated, to show what an alert looks like.
+4. Ask the chat, for example "What signals are around us?" or "Is anything unusual?". It answers from what Argus has heard.
+5. Press **Stop** to end. If the radio is unplugged mid-run, listening stops and the error is shown at the top.
 
-1. Open **Knowledge** and add `data/data-full.json` from the repository root (the file picker path is the file on disk).
-2. Open **Data** and add `data/observations-full.jsonl`. A JSON list of observations works too. Each row needs `center_frequency_hz`, `bandwidth_hz`, and `modulation`.
-3. A file that is not valid, or that was added on the wrong tab, shows an error under its name and cannot be selected.
-4. Press **Run Laya**. Only the first 100 rows are classified. Chat is paused while Laya has the GPU. On a small GPU this is often under a minute for 100 rows, plus the time to load Ollama again afterward (several seconds to half a minute). Asking the chat to analyze the remaining rows, or a different number, runs Laya on that slice and summarizes it.
-5. When the Library shows **Active**, ask the chat about the result. It answers from Laya's output. If the result does not contain the answer, it says so.
-
-**Clear**, or removing a file the result came from, drops the result. Otherwise the result stays until the Laya service restarts, including across a page reload.
+Laya's file classification (`POST /classify`) is still available through the API and the command line (step 7), but the app no longer has a Library.
 
 ## 7. Command line only
 
@@ -219,9 +217,9 @@ Signals are runs of bins at least 10 dB above the local noise floor; `--threshol
 
 **`Device: cpu` during training on a Mac.** MPS is not available in this Python environment. Use the Python 3.12 virtual environment from section 2.
 
-**Run Laya says the service is unreachable.** The pipeline process is not up. From `frontend/`, `npm run dev` should show a `pipeline` line. By itself: `npm run dev:pipeline`, which runs `.venv/bin/python` from the repository root. If that binary is missing, repeat section 2.
+**Listen says the service is not running.** The pipeline process is not up. From `frontend/`, `npm run dev` should show a `pipeline` line. By itself: `npm run dev:pipeline`, which runs `.venv/bin/python` from the repository root. If that binary is missing, repeat section 2.
 
-**A second classification is refused.** One result is kept in memory, and a run started while one is going returns an error. Wait until the Library leaves the running state.
+**A second classification is refused.** One result is kept in memory, and a run started while one is going returns an error. Wait for it to finish.
 
 Tests do not load Laya or call Ollama, so a green test run does not mean the stack is up. They only check file validation, the text built for the chat model, and the HTTP service:
 
