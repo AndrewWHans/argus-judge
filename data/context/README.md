@@ -1,6 +1,6 @@
 # Site check data
 
-Laya names each signal. The site check asks a second question: **is this signal normal here?** It compares every signal with the files in this folder and puts it in one of three groups, with a reason and what to check next.
+The signal classifier names each signal. The site check asks a second question: **is this signal normal here?** It compares every signal with the files in this folder and puts it in one of three groups, with a reason and what to check next.
 
 | Group | When |
 |---|---|
@@ -10,7 +10,7 @@ Laya names each signal. The site check asks a second question: **is this signal 
 
 The rules are in [pipeline/lookup.py](../../pipeline/lookup.py). They are plain rules, not a trained model, so anyone can read why a signal landed where it did, and changing the site file changes the answer without retraining.
 
-Try it with no GPU, Laya or Ollama:
+Try it with no radio or Ollama:
 
 ```bash
 python -m pipeline.lookup data/observations-site-demo.jsonl
@@ -53,7 +53,7 @@ Each setup field's `hint` in `user_profiles.json` says this in one line under th
 
 When a signal needs a closer look or is unknown, [pipeline/review.py](../../pipeline/review.py) picks its review from `review_playbook.json`, most urgent first: a flagged jamming assessment or a wide, unexplained signal in a band the site relies on is **possible jamming**; then the GPS band, a distress beacon, a drone link, odd AIS activity, a safety band, checks that disagree, a classifier that is not sure (a real model result only, not a band-based sample), and otherwise **unknown signal**. The card is filled in for the signed-in role: its steps, and contacts in order (the role's own, then the ship's sea area, then NAVCEN for a US-flag ship). A phone left blank at sign-in shows "not set up yet". It is plain rules, so the same signal and role always give the same card. A signal on the site's restricted list gets the unknown-signal card for now: the playbook has no review for it yet.
 
-Try it without Laya or Ollama: `python -m pipeline.review data/scenes/drone.jsonl commercial_ship`.
+Try it without a radio or Ollama: `python -m pipeline.review data/scenes/drone.jsonl commercial_ship`.
 
 **Devices not on the list.** A list of known devices added in the app is the site's or ship's authorised list. A Wi-Fi or Bluetooth device (named so by the classifier, not by a band-based sample) that is normal by band but not on the list gets the **unauthorized_device** card, "Not on the ship's list" or "Not on the site's list": Check soon, raised to Act now once it has stayed more than 10 minutes (`raise_after_s`). Wi-Fi counts only when Wi-Fi frames were confirmed (`pipeline/signal_level.py`), because the Wi-Fi rule can fire on noise; with no list added, nothing is flagged. A network name or maker matching Starlink or SpaceX adds "It looks like a Starlink router." Live signals also carry a rough distance from signal strength ("About 8 m"), shown as a characteristic and on the report's rows; it is never a direction.
 
@@ -61,7 +61,7 @@ Each signal's level on the report is its card's urgency: **Act now**, **Check so
 
 ## Optional fields in a data file
 
-A signal row may carry two extra fields, which Laya ignores and the site check uses:
+A signal row may carry two extra fields, which the site check uses:
 
 - `hopping`: `true` if the signal jumps between channels, `false` if it stays put.
 - `remote_id`: `true` if a Remote ID broadcast was heard from it, `false` if one was listened for and not heard. Leave it out if nobody checked.

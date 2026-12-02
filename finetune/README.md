@@ -1,4 +1,8 @@
-# Fine-tuning Laya
+# Training
+
+Two models are trained here. The **signal classifier** (LightGBM, [below](#signal-classifier-radiohound)) is the one the app uses. **Laya** is archived: the hackathon version classified lists of observations with it, and the app no longer loads it. Its scripts (`build_dataset.py`, `train.py`, `evaluate.py`) and this section stay for reference; running them needs `pip install laya` (it pulls torch), which `requirements.txt` no longer installs.
+
+## Fine-tuning Laya (archived)
 
 How to fine-tune Laya on the RF training data on an Apple Silicon Mac (written for an M4 Pro with 24 GB). Run every command from the repository root, with the virtual environment active.
 
@@ -98,7 +102,7 @@ python -m finetune.evaluate --checkpoint models/laya-rf-modes --test finetune/ou
 python -m pipeline
 ```
 
-The pipeline and the dashboard load `models/laya-rf-modes` by default, and stop with an error when it is missing. To use it on another machine, copy the whole checkpoint folder (about 800 MB) to the same place, or put it elsewhere and point `LAYA_CHECKPOINT` at it. `models/` is not committed, except the small `models/signal-classifier/`.
+`python -m pipeline` (the archived command line) loads `models/laya-rf-modes` by default, and stops with an error when it is missing; the app does not use it. To use it on another machine, copy the whole checkpoint folder (about 800 MB) to the same place, or put it elsewhere and point `LAYA_CHECKPOINT` at it. `models/` is not committed, except the small `models/signal-classifier/`.
 
 ## If something goes wrong
 
@@ -160,7 +164,7 @@ DroneRF: download the 23 `.rar` archives (4 GB) from Mendeley into `data/raw/dro
 
 ## Signal classifier (RadioHound)
 
-A second, separate model for the live demo. It is a LightGBM classifier, not Laya. It looks at the I/Q samples of each signal found in a HackRF capture and names it with one of 9 demo classes: `bluetooth`, `carrier`, `cellular`, `fm_broadcast`, `keyfob_ook`, `noise`, `psk`, `qam` or `wifi`. It also gives a confidence, and the answer is `unknown` when the confidence is too low. As a by-product, it names the modulation (12 fine classes, such as BPSK, 64QAM or GFSK). A demo class's probability is the sum of its fine classes' probabilities (`sources/radiohound.py::SERVICE`).
+The model the app uses: a LightGBM classifier. It looks at the I/Q samples of each signal found in a HackRF capture and names it with one of 9 demo classes: `bluetooth`, `carrier`, `cellular`, `fm_broadcast`, `keyfob_ook`, `noise`, `psk`, `qam` or `wifi`. It also gives a confidence, and the answer is `unknown` when the confidence is too low. As a by-product, it names the modulation (12 fine classes, such as BPSK, 64QAM or GFSK). A demo class's probability is the sum of its fine classes' probabilities (`sources/radiohound.py::SERVICE`).
 
 It trains on the over-the-air RadioHound recordings (`collect/README.md`): one Keysight generator, one HackRF, one signal at a time. The features (`pipeline/signal_features.py`) don't depend on absolute power. There is no power, noise floor, SNR, centre frequency or offset among them, so the model can't learn the lab setup. The live pipeline measures the same features and calls `pipeline.signal_classifier.classify(load(), iq, sample_rate, centre)`.
 

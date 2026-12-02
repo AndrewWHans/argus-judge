@@ -1,6 +1,6 @@
 # Argus
 
-Argus classifies a list of observed radio signals with a fine-tuned [Laya](https://github.com/NandhaKishorM/laya) model and lets a local chat model (via Ollama) answer plain-language questions about the result. Everything runs on one machine; there is no cloud service. Built at SprintHack@ND by Gabriel Marques and José Lima.
+Argus listens with a HackRF, names each signal with a LightGBM signal classifier, and lets a local chat model (via Ollama) answer plain-language questions about what was heard. The demo pipeline is **HackRF → signal classifier → LLM → frontend**. Everything runs on one machine; there is no cloud service. The hackathon version used a fine-tuned Laya model on lists of observations; that code is archived in the repo and not used by the app (do not wire it back in). Built at SprintHack@ND by Gabriel Marques and José Lima.
 
 [README.md](README.md) is the source of truth for setup, the HTTP API, configuration and limits. [documentation/document.md](documentation/document.md) is the hackathon write-up (a snapshot; do not extend it for new work).
 
@@ -10,31 +10,30 @@ Argus classifies a list of observed radio signals with a fine-tuned [Laya](https
 
 | Path | What |
 |---|---|
-| `pipeline/` | Python 3.12. File checks (`inputs.py`), Laya wrapper (`laya.py`, `checkpoint.py`), chat context (`context.py`, `analysis.py`), FastAPI service (`server.py`, port 8000), CLI (`__main__.py`). Capture ingest: sweep CSVs (`sweep.py`), IQ files (`iq.py`), burst measurement (`features.py`), CLI (`ingest.py`). Site check (`lookup.py`): band table and site profile in `data/context/`, builders in `context_sources/` |
+| `pipeline/` | Python 3.12. FastAPI service (`server.py`, port 8000). Live listening (`live_session.py`, `live_context.py`, `live_alerts.py`, `live_risk.py`), signal classifier (`signal_classifier.py`, `signal_features.py`), review cards and risk (`review.py`, `risk.py`, `context.py` builds the site report), file checks (`inputs.py`). Archived Laya path, unused by the app: `laya.py`, `checkpoint.py`, `analysis.py`, CLI `__main__.py`. Capture ingest: sweep CSVs (`sweep.py`), IQ files (`iq.py`), burst measurement (`features.py`), CLI (`ingest.py`). Site check (`lookup.py`): band table and site profile in `data/context/`, builders in `context_sources/` |
 | `frontend/` | Next.js app (port 3000), LangGraph chat agent in `backend/agent.ts` (port 2024), shared helpers in `lib/` |
 | `mod-classifier/` | IQ signal classifier, self-contained: package `mcls/`, `configs/`, CRC jobs in `crc/`, trained runs in `runs/crc/` (committed on purpose; the rest of `runs/` and `data/` are ignored), Burst Router in `ui/` (port 8765), its own tests. Entry point: [mod-classifier/README.md](mod-classifier/README.md). `PLAN.md` and `docs/history/` are historical |
 | `documentation/` | The write-up, its figures, and `local-setup.md` |
-| `finetune/` | Data converters (`sources/`), dataset builder, training and evaluation |
-| `data/` | Knowledge files, the 774 held-out test observations, training observations |
-| `tests/` | pytest for the pipeline; does not load Laya or call Ollama |
-| `models/` | Fine-tuned checkpoint (`laya-rf-modes`, ~800 MB), not committed; the signal classifier (`signal-classifier`, 6 MB) is committed |
+| `finetune/` | Data converters (`sources/`), signal classifier training (`train_classifier.py`); archived Laya scripts (`train.py`, `evaluate.py`, `build_dataset.py`) |
+| `data/` | Site check files (`context/`); archived Laya knowledge files and observations |
+| `tests/` | pytest for the pipeline; does not touch a radio or call Ollama |
+| `models/` | The signal classifier (`signal-classifier`, 6 MB) is committed; the archived Laya checkpoint (`laya-rf-modes`) is not |
 
 ## Commands
 
 ```bash
 .venv/bin/python -m pytest tests          # Python tests (what CI runs)
 cd mod-classifier && ../.venv/bin/python -m pytest tests -q   # classifier tests; must run from mod-classifier/, not in CI
-cd frontend && npm run dev                 # app + agent + Laya service together
+cd frontend && npm run dev                 # app + agent + Argus service together
 cd frontend && npx oxlint                  # lint (what CI runs; `npm run lint` also checks formatting, which fails today)
-python -m pipeline "question"              # classify from the terminal
 ```
 
 ## Constraints worth remembering
 
-- Laya and the chat model share a small GPU and take turns; the service unloads Ollama before a run and reloads it after.
-- The Laya service and the chat agent must name the same `OLLAMA_MODEL`.
-- One result is held in memory at a time; one run at a time.
-- The chat model never sees raw rows, only the summary built in `pipeline/context.py`.
+- The Argus service and the chat agent must name the same `OLLAMA_MODEL`.
+- One result is held in memory at a time: the live radio's latest.
+- The chat model never sees raw signals, only the summary built in `pipeline/live_context.py`.
+- No-HackRF backup is Replay (saved recordings, `ARGUS_REPLAY_DIR`), not canned scenes.
 - `mod-classifier` trains on CRC only. Its kNN and LightGBM models are pickles, so the UI environment (`.venv-ui`) pins the library versions used in training.
 - `mod-classifier` splits data by recording, never by window, and builds the routing table from validation predictions only.
 - The classifier names a signal type; it never decodes content. Do not call it demodulation.

@@ -14,11 +14,12 @@ confident wrong guess.
 ## How it works
 
 ```
-HackRF ──► record ~0.1 s per frequency ──► detect_bursts ──► observation rows ──► /classify (Laya) ──► chat
+HackRF ──► record ~0.1 s per frequency ──► find signals ──► signal classifier (LightGBM) ──► /live ──► chat and report
 ```
 
-Only the first step is new. `detect_bursts` (`pipeline/features.py`) already
-turns raw I/Q into the observation rows that Laya classifies.
+Update (Dec 2): this is how it shipped. The classifier is `models/signal-classifier/`
+(`pipeline/signal_classifier.py`); the radio code is `mod-classifier/ui/live.py`.
+Laya is no longer part of the demo.
 
 ## Before this work starts
 
@@ -60,7 +61,7 @@ for the demo.
 - `sudo apt install hackrf`, plug in the HackRF, and check that `hackrf_info` finds it.
 - Use the HackRF's antenna. **Receive only.** The demo never transmits.
 - Bring a USB cable and the backup recording. Have the app running before going on stage.
-  Laya and the chat model share the GPU, so the first run takes longer.
+  Load the chat model once (ask it anything) before the talk, so the first answer is quick.
 
 ## Risks
 
@@ -70,4 +71,4 @@ for the demo.
 | A quiet room, or no Wi-Fi traffic at the moment | FM radio is always on; we can also make traffic with a phone (stream a video) |
 | HackRF or USB failure on stage | Replay backup (6) |
 | The 8-bit HackRF overloads near strong transmitters | Fixed, moderate gain chosen during rehearsal |
-| Laya is slow on the first run | Warm it up before the talk |
+| The chat model is slow on its first answer | Warm it up before the talk |
