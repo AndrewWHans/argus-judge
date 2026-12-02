@@ -364,6 +364,23 @@ const EN = {
   "col.detections": "Detections",
   "col.labOnly": "Lab only",
   "col.withPlaces": "Lab + other places",
+
+  "direction.title": "Direction (simulation)",
+  "direction.banner": "Simulated squad gear: emulated sensors with assumed performance. Not live data.",
+  "direction.loading": "Reading the simulation…",
+  "direction.off": "The direction simulation is not running. Start it in direction-sim/ with",
+  "direction.none": "No drone in the simulation right now.",
+  "direction.roseLabel": "Compass: you at the centre, each drone at its bearing and distance band",
+  "direction.ring300": "300 m",
+  "direction.ring1k": "1 km",
+  "direction.you": "You",
+  "direction.located": "Located by",
+  "direction.simulated": "simulated",
+  "walk.notHeard": "Not heard in the last pass: stand still a moment.",
+  "walk.level": "Signal {db} dB",
+  "walk.closer": "Stronger by {change} dB: you're getting closer",
+  "walk.farther": "Weaker by {change} dB: you're moving away",
+  "walk.same": "About the same ({change} dB)",
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -717,6 +734,23 @@ const ES: Messages = {
   "col.detections": "Detecciones",
   "col.labOnly": "Solo laboratorio",
   "col.withPlaces": "Laboratorio + otros lugares",
+
+  "direction.title": "Dirección (simulación)",
+  "direction.banner": "Equipo de escuadra simulado: sensores emulados con un rendimiento supuesto. No son datos en vivo.",
+  "direction.loading": "Leyendo la simulación…",
+  "direction.off": "La simulación de dirección no está en marcha. Iníciala en direction-sim/ con",
+  "direction.none": "Ningún dron en la simulación ahora.",
+  "direction.roseLabel": "Brújula: tú en el centro, cada dron en su rumbo y banda de distancia",
+  "direction.ring300": "300 m",
+  "direction.ring1k": "1 km",
+  "direction.you": "Tú",
+  "direction.located": "Localizado por",
+  "direction.simulated": "simulado",
+  "walk.notHeard": "No se oyó en la última pasada: quédate quieto un momento.",
+  "walk.level": "Señal {db} dB",
+  "walk.closer": "{change} dB más fuerte: te estás acercando",
+  "walk.farther": "{change} dB más débil: te estás alejando",
+  "walk.same": "Más o menos igual ({change} dB)",
 };
 
 const FR: Messages = {
@@ -1067,6 +1101,23 @@ const FR: Messages = {
   "col.detections": "Détections",
   "col.labOnly": "Labo seul",
   "col.withPlaces": "Labo + autres lieux",
+
+  "direction.title": "Direction (simulation)",
+  "direction.banner": "Équipement d'escouade simulé : capteurs émulés aux performances supposées. Pas des données en direct.",
+  "direction.loading": "Lecture de la simulation…",
+  "direction.off": "La simulation de direction n'est pas lancée. Démarrez-la dans direction-sim/ avec",
+  "direction.none": "Aucun drone dans la simulation pour l'instant.",
+  "direction.roseLabel": "Boussole : vous au centre, chaque drone à son relèvement et sa tranche de distance",
+  "direction.ring300": "300 m",
+  "direction.ring1k": "1 km",
+  "direction.you": "Vous",
+  "direction.located": "Localisé par",
+  "direction.simulated": "simulé",
+  "walk.notHeard": "Pas entendu au dernier passage : restez immobile un instant.",
+  "walk.level": "Signal {db} dB",
+  "walk.closer": "Plus fort de {change} dB : vous vous rapprochez",
+  "walk.farther": "Plus faible de {change} dB : vous vous éloignez",
+  "walk.same": "À peu près pareil ({change} dB)",
 };
 
 const MESSAGES: Record<Language, Messages> = { en: EN, es: ES, fr: FR };

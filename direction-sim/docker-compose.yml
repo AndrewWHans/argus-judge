@@ -1,0 +1,61 @@
+# HackRF-backpack mode: two operators' backpacks + the localizer.
+# Docker is optional: `python -m sim.demo` does the same in one process.
+# For the squad / ATAK mode run `python -m sim.field_demo --atak` directly
+# (a Docker bridge network doesn't pass multicast to the Wi-Fi).
+#
+#   docker compose up --build
+#   then open http://localhost:8080/detections   (or /debug for everything)
+
+# Scenario settings. Every service MUST share these: each backpack rebuilds the
+# same world from the same seed, which stands in for one drone being heard by
+# everyone at once.
+x-scenario: &scenario
+  SEED: "7"
+  NUM_OPERATORS: "2"
+  OPERATOR_SPACING_M: "300"      # how far apart the two operators walk
+  NUM_ANTENNAS: "4"              # front, right, back, left
+  EMITTER_PROFILE: "random"      # or dji_video_24, dji_video_58, elrs_900, fpv_analog_58
+  REG_DOMAIN: "FCC"              # FCC or CE: how loud drones are allowed to be
+  SAMPLE_RATE_HZ: "20e6"         # HackRF maximum
+  FRAME_INTERVAL_S: "0.5"
+  EMITTER_EPOCH_S: "120"         # a new random drone every 2 minutes
+  RANGE_MIN_M: "200"
+  RANGE_MAX_M: "2000"
+  OPERATOR_HEADING_DEG: "30"
+  OPERATOR_SPEED_MPS: "1.4"
+  # To use a real recording as the drone's signal (e.g. a hackrf_transfer capture):
+  # EMITTER_IQ_FILE: "/data/capture.cs8"
+  # EMITTER_IQ_FORMAT: "cs8"
+  # EMITTER_IQ_RATE_HZ: "20e6"
+
+x-backpack: &backpack
+  image: argus-rf-sim:dev
+  build: .
+  command: ["python", "-m", "sim.backpack"]
+  depends_on: [localizer]
+
+services:
+  localizer:
+    image: argus-rf-sim:dev
+    build: .
+    command: ["python", "-m", "sim.localizer"]
+    environment:
+      <<: *scenario
+      LOCAL_OPERATOR: "1"          # whose screen: results are relative to this operator
+      CAL_DB: "22"                 # from your one-time HackRF calibration (README)
+    ports:
+      - "8080:8080"
+
+  backpack1:
+    <<: *backpack
+    environment:
+      <<: *scenario
+      OPERATOR_ID: "1"
+      LOCALIZER_HOST: localizer
+
+  backpack2:
+    <<: *backpack
+    environment:
+      <<: *scenario
+      OPERATOR_ID: "2"
+      LOCALIZER_HOST: localizer

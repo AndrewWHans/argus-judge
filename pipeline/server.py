@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import live_risk, live_session, reliability, review, risk, signal_classifier
+from pipeline import direction, live_risk, live_session, reliability, review, risk, signal_classifier
 from pipeline.live_context import build_live_context, build_live_summary
 from pipeline.live_session import LiveSession
 from pipeline.inputs import InputError
@@ -297,6 +297,32 @@ def _parts(uploads):
     return [(item.name, item.text) for item in uploads]
 
 
+def _direction():
+    """GET /direction's summary: the simulation's picture with the playbook's first-step rules.
+
+    {"available": false} when the simulation is not running or its files cannot be read.
+    """
+    try:
+        rules = review.load_playbook()["by_id"]["unexpected_drone_link"].get("first_step_by_direction")
+    except (OSError, ValueError, KeyError):
+        rules = None
+    try:
+        return direction.summarize(direction.fetch(), rules)
+    except Exception:  # an odd picture from the simulation must never break the app
+        return {"available": False}
+
+
+@app.get("/direction")
+def direction_picture():
+    """Direction to each drone, from Juan Maddela's squad simulation (direction-sim/, ARGUS_DIRECTION_URL).
+
+    Simulated squad gear with assumed performance, not live data. Per threat: band, protocol,
+    compass direction and bearing, distance text and band, trend, uncertainty, how it was
+    located, the simulation's actions, and the first step the playbook's rules pick.
+    """
+    return _direction()
+
+
 @app.get("/model-health")
 def model_health():
     """How reliable each classifier class is, which radios suit it (data/context/, from
@@ -344,7 +370,9 @@ def review_card(request: ReviewRequest):
         return _error(404, f"Signal {request.signal_id!r} is not in the current result.")
     try:
         location = _location(profile, _active["summary"].get("setup"))
-        card = review.build_card(facts, profile, request.profile.fields, location=location)
+        card = review.build_card(
+            facts, profile, request.profile.fields, location=location, direction=_direction()
+        )
     except (OSError, ValueError, KeyError) as exc:
         return _error(500, f"The review playbook could not be read: {exc}")
     if card is None:

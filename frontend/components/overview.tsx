@@ -9,6 +9,7 @@ import { SiteReport } from "@/components/site-report";
 import { Button } from "@/components/ui/button";
 import { useChatPanel } from "@/hooks/use-chat-panel";
 import { useCurrentReport } from "@/hooks/use-current-report";
+import { useDirection } from "@/hooks/use-direction";
 import { useLive } from "@/hooks/use-live";
 import { useProfile } from "@/hooks/use-profile";
 import { useT } from "@/lib/i18n";
@@ -111,6 +112,7 @@ export const Overview: FC = () => {
   const closePacket = usePacketView((s) => s.close);
   const chatOpen = useChatPanel((s) => s.open);
   const current = useCurrentReport();
+  const direction = useDirection();
 
   let body;
   if (opened) {
@@ -122,6 +124,7 @@ export const Overview: FC = () => {
         report={current.report}
         actions={<ReportActions summary={liveSummary(current.report, device)} />}
         reviewable
+        direction={direction}
       />
     );
   } else if (listening) {

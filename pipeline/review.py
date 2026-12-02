@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from pipeline import direction as direction_sim
 from pipeline import lookup
 from pipeline.context import GROUP_WORDS
 from pipeline.lookup import EXPECTED, REVIEW, UNKNOWN
@@ -51,6 +52,7 @@ CHARACTERISTIC_LABELS = {
     "bandwidth": "Width",
     "strength_vs_noise": "Strength vs noise",
     "distance": "Rough distance",
+    "direction": "Direction (simulated)",
     "pattern": "Pattern",
     "first_seen": "First seen",
     "duration": "Duration",
@@ -328,6 +330,7 @@ def characteristics(facts, wanted):
         "bandwidth": _mhz(facts["bandwidth_hz"]) if facts.get("bandwidth_hz") else None,
         "strength_vs_noise": strength,
         "distance": distance_text(facts),
+        "direction": facts.get("direction_text"),
         "pattern": _pattern(facts),
         "first_seen": facts.get("first_seen"),
         "duration": duration,
@@ -446,13 +449,38 @@ def urgency(entry, fields=None, facts=None):
     return level
 
 
+def guided_walk(entry, wording, facts):
+    """The "Find the device" walk, for roles the playbook names, on a live signal only.
+
+    It reads Gabriel's live signal level (pipeline/signal_level.py): the app shows the level
+    as you walk, and stronger means closer. A recording has no live level, so no walk.
+    """
+    walk = entry.get("guided_walk")
+    if not walk or wording not in walk.get("profiles", []) or not isinstance(facts.get("level_db"), (int, float)):
+        return None
+    return {
+        "title": walk["title"],
+        "steps": list(walk["steps"]),
+        "signal": {
+            "frequency_hz": facts.get("center_frequency_hz"),
+            "label": facts.get("signal_class") or facts.get("rule_class"),
+            "level_db": facts["level_db"],
+        },
+    }
+
+
 def text_profile(profile_id, profiles):
     """Whose playbook wording a role uses: its own, or another role's (`cards_like`)."""
     return profiles["profiles"][profile_id].get("cards_like", profile_id)
 
 
-def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, location=None):
-    """The review card for one flagged signal, or None if the signal is expected here."""
+def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, location=None, direction=None):
+    """The review card for one flagged signal, or None if the signal is expected here.
+
+    `direction` is GET /direction's summary (pipeline/direction.py). For a drone in a band the
+    simulation reports, the playbook's distance-band and trend rules pick the first step, and
+    the card says the direction, marked simulated.
+    """
     playbook = playbook or load_playbook()
     profiles = profiles or lookup.load_profiles()
     which = review_id(facts)
@@ -468,6 +496,15 @@ def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, loc
     detected = fill(entry["detected"][wording], values)
     if which == "unauthorized_device" and looks_like_starlink(facts):
         detected += " It looks like a Starlink router."
+    do_now = list(entry["do_now"][wording])
+    threat = None
+    if which == "unexpected_drone_link":
+        threat = direction_sim.for_signal(facts.get("center_frequency_hz"), direction)
+    if threat is not None:
+        facts = {**facts, "direction_text": f"{direction_sim.row_text(threat)} (simulated)"}
+        step = direction_sim.first_step(threat, entry.get("first_step_by_direction"))
+        if step:
+            do_now = [step] + do_now
     card = {
         "review_id": which,
         "signal_id": facts["id"],
@@ -476,7 +513,8 @@ def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, loc
         "title": entry.get("title_by_profile", {}).get(wording, entry["title"]),
         "urgency": {"level": level, "label": playbook["urgency_labels"][level]},
         "detected": detected,
-        "do_now": list(entry["do_now"][wording]),
+        "do_now": do_now,
+        "walk": guided_walk(entry, wording, facts),
         "characteristics": characteristics(facts, entry.get("characteristics", [])),
         "contacts": contacts(profile_id, fields, profiles),
         "report_info": list(entry.get("report_info", [])),
@@ -486,6 +524,13 @@ def build_card(facts, profile_id, fields=None, playbook=None, profiles=None, loc
         "verdict": final_verdict(facts),
         "polished": False,
     }
+    if threat is not None:
+        card["direction"] = {
+            "text": direction_sim.row_text(threat),
+            "how_located": threat.get("how_located"),
+            "uncertainty_m": threat.get("uncertainty_m"),
+            "simulated": True,
+        }
     card["report_text"] = report_text(card, facts, profile, fields, location)
     return card
 
