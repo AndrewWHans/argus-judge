@@ -112,6 +112,10 @@ def label_folder(folder: Path, model_dir: str | None, spurs: list | None, worker
     if not files:
         return []
     rows = []
+    # One thread per worker: numpy's BLAS and LightGBM otherwise start a thread per core in
+    # every worker. Set before the workers start, so their imports see it.
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[name] = "1"
     # "spawn": LightGBM's thread pool does not survive a fork (the workers hang).
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
                              initializer=_init, initargs=(model_dir, spurs)) as pool:
