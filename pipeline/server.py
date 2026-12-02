@@ -15,6 +15,7 @@ from pipeline import analysis, checkpoint, review, risk, trace
 from pipeline.context import build_context, build_summary, is_jamming_flagged
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
 from pipeline.lookup import SITE_FIELDS, check_all, for_profile, load_profiles, provenance, site_for
+from pipeline.uploads import parse_emitters, recording_parts
 
 app = FastAPI(title="Laya pipeline")
 
@@ -42,15 +43,29 @@ class ClassifyRequest(BaseModel):
 
 
 class ScanRequest(BaseModel):
-    scene: str = "campus"
+    # A built-in scene, or None to scan only the uploaded recordings.
+    scene: str | None = "campus"
     profile: str | None = None
     setup: dict[str, str] = {}
+    # Files added in the app: recordings (data files or sweep CSVs), Laya question files
+    # (replace the built-in ones) and lists of the site's known emitters (pipeline/uploads.py).
+    data: list[Upload] = []
+    knowledge: list[Upload] = []
+    emitters: list[Upload] = []
 
 
 class SceneRequest(BaseModel):
-    name: str = "campus"
+    name: str | None = "campus"
     profile: str | None = None
     # All sign-in answers, so each flagged signal's review card shows the user's contacts.
+    fields: dict[str, str] = {}
+    data: list[Upload] = []
+    knowledge: list[Upload] = []
+    emitters: list[Upload] = []
+
+
+class ContactsRequest(BaseModel):
+    profile: str
     fields: dict[str, str] = {}
 
 
@@ -191,8 +206,24 @@ def profiles():
         return _error(500, f"The user profiles file could not be read: {exc}")
     return {
         "profiles": [
-            {"id": key, **{field: entry[field] for field in ("label", "who", "setup_fields") if field in entry}}
+            {
+                "id": key,
+                **{field: entry[field] for field in ("label", "who", "setup_fields", "setup_sections") if field in entry},
+            }
             for key, entry in found["profiles"].items()
+        ]
+    }
+
+
+@app.post("/contacts")
+def contacts_preview(request: ContactsRequest):
+    """Who a role's review cards will call, in order, for the setup screen's preview."""
+    if error := _profile_error(request.profile):
+        return error
+    found = review.contacts(request.profile, request.fields, load_profiles())
+    return {
+        "contacts": [
+            {key: contact[key] for key in ("id", "short", "name", "status") if key in contact} for contact in found
         ]
     }
 
@@ -238,10 +269,10 @@ def _location(profile=None, setup=None):
     return location
 
 
-def _signal_facts(observations, rows, jamming, profile, setup=None):
+def _signal_facts(observations, rows, jamming, profile, setup=None, emitters=None):
     """Facts for each flagged signal's review card, by id. Empty if the site files cannot be read."""
     try:
-        bands, site = for_profile(profile, fields=setup)
+        bands, site = for_profile(profile, fields=setup, emitters=emitters)
     except (OSError, ValueError, KeyError):
         return {}
     found = {}
@@ -253,12 +284,15 @@ def _signal_facts(observations, rows, jamming, profile, setup=None):
     return found
 
 
-def _execute(questions, observations, names, total, offset, knowledge, data, jamming=None, profile=None, setup=None):
+def _execute(
+    questions, observations, names, total, offset, knowledge, data, jamming=None, profile=None, setup=None, emitters=None
+):
     """Classify one slice and, only if that succeeds, make it the current result.
 
     `jamming` is a scene's jamming assessment, if it has one; it is kept with the source so
     a later slice of the same scene is judged the same way. `profile` is who is using Argus,
-    `setup` the sign-in answers that pick the site (site type, region).
+    `setup` the sign-in answers that pick the site (site type, region), and `emitters` the
+    site's known emitters added in the app.
     """
     setup = _site_setup(setup)
     global _active, _source, _signals
@@ -266,7 +300,7 @@ def _execute(questions, observations, names, total, offset, knowledge, data, jam
         return _error(409, "Laya is already classifying. Wait for it to finish.")
     try:
         started = time.perf_counter()
-        rows = analysis.run(questions, observations, profile, setup)
+        rows = analysis.run(questions, observations, profile, setup, emitters)
         seconds = time.perf_counter() - started
     except InputError as exc:
         return _error(400, str(exc), exc.field)
@@ -293,8 +327,9 @@ def _execute(questions, observations, names, total, offset, knowledge, data, jam
         "jamming": jamming,
         "profile": profile,
         "setup": setup,
+        "emitters": emitters,
     }
-    _signals = _signal_facts(observations, rows, jamming, profile, setup)
+    _signals = _signal_facts(observations, rows, jamming, profile, setup, emitters)
     if summary.get("site_report"):
         summary["site_report"]["risk"] = _risk(list(_signals.values()), profile, setup, summary["site_report"]["site"])
     return {"summary": summary}
@@ -336,23 +371,71 @@ def _scene(name):
     return scene, None
 
 
-def _scene_payload(name, profile, fields):
-    """A scene's signals with their site check and pipeline trace (pipeline/trace.py)."""
-    found, error = _scene(name)
+DEFAULT_KNOWLEDGE = ROOT / "data" / "data-full.json"
+
+
+def _parts(uploads):
+    return [(item.name, item.text) for item in uploads]
+
+
+def _inputs(scene_name, data=(), knowledge=(), emitters=()):
+    """What a scan reads: a built-in scene and/or uploaded files. Returns (inputs, error response).
+
+    Uploaded recordings are added to the scene's signals (or scanned alone without a scene);
+    uploaded question files replace the built-in ones; emitter lists are the site's known emitters.
+    """
+    found = None
+    if scene_name:
+        found, error = _scene(scene_name)
+        if error:
+            return None, error
+    try:
+        added = recording_parts(_parts(data))
+        known = parse_emitters(_parts(emitters))
+    except InputError as exc:
+        return None, _error(400, str(exc), exc.field)
+    if found is None and not added:
+        return None, _error(400, "Add a recording to scan, or pick a built-in scene.", "data")
+    try:
+        data_parts = ([(found["data"].name, found["data"].read_text(encoding="utf-8"))] if found else []) + added
+        jamming = json.loads(found["jamming"].read_text(encoding="utf-8")) if found and "jamming" in found else None
+        default = found["knowledge"] if found else DEFAULT_KNOWLEDGE
+        knowledge_parts = _parts(knowledge) or [(default.name, default.read_text(encoding="utf-8"))]
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, _error(500, f"The built-in files could not be read: {exc}")
+    return {
+        "scene": found,
+        "knowledge": knowledge_parts,
+        "data": data_parts,
+        "jamming": jamming,
+        "emitters": known,
+        "added": {
+            "recordings": [name for name, _text in added],
+            "knowledge": [item.name for item in knowledge],
+            "emitters": [item.name for item in emitters],
+            "known_emitters": len(known),
+        },
+    }, None
+
+
+def _scene_payload(name, profile, fields, data=(), knowledge=(), emitters=()):
+    """A scene's signals (and any uploaded recordings) with their site check, trace and risk summary."""
+    inputs, error = _inputs(name, data, knowledge, emitters)
     if error:
         return error
     if error := _profile_error(profile):
         return error
+    found = inputs["scene"]
+    jamming = inputs["jamming"]
     setup = _site_setup(fields)
     try:
-        observations, total = combine_observations(
-            [(found["data"].name, found["data"].read_text(encoding="utf-8"))]
-        )
-        jamming = json.loads(found["jamming"].read_text(encoding="utf-8")) if "jamming" in found else None
-    except (OSError, InputError, json.JSONDecodeError) as exc:
-        return _error(500, f"The demo scene could not be read: {exc}")
+        observations, total = combine_observations(inputs["data"])
+    except InputError as exc:
+        return _error(400, str(exc), exc.field)
+    location = _location(profile, setup)
+    title = found["title"] if found else (location or {}).get("name", "this site")
     try:
-        bands, site = for_profile(profile, fields=setup)
+        bands, site = for_profile(profile, fields=setup, emitters=inputs["emitters"])
         lookups = check_all(observations, bands, site)
     except (OSError, ValueError, KeyError):
         # A broken band table or site file should not stop the animation; dots stay uncolored.
@@ -378,12 +461,13 @@ def _scene_payload(name, profile, fields):
         signals.append(signal)
     payload = {
         "name": name,
-        "title": found["title"],
-        "badge": found["badge"],
+        "title": title,
+        "badge": found["badge"] if found else None,
         "total": total,
         "signals": signals,
-        "location": _location(profile, setup),
+        "location": location,
         "pace_s": scan_pace_s(),
+        "added": inputs["added"],
     }
     if is_jamming_flagged(jamming) and bands is not None:
         # Judged on the band as a whole, so kept apart from the signals; the pipeline view shows it last.
@@ -391,7 +475,7 @@ def _scene_payload(name, profile, fields):
         facts_list.append(facts)
         payload["jamming"] = {"trace": traced({}, facts)}
     # The same summary the report will show, so the scan log and Heard so far match it.
-    payload["risk"] = _risk(facts_list, profile, setup, site.get("name", found["title"])) if facts_list else None
+    payload["risk"] = _risk(facts_list, profile, setup, site.get("name", title)) if facts_list else None
     return payload
 
 
@@ -409,26 +493,28 @@ def scene(name: str = "campus", profile: str | None = None, site_type: str | Non
 
 @app.post("/scene")
 def scene_with_fields(request: SceneRequest):
-    """GET /scene with every sign-in answer in the body, so phone numbers stay out of URLs."""
-    return _scene_payload(request.name, request.profile, request.fields)
+    """GET /scene with every sign-in answer in the body, so phone numbers stay out of URLs.
+
+    It also takes the files added in the app, so the Scan page can play an uploaded recording.
+    """
+    return _scene_payload(
+        request.name, request.profile, request.fields, request.data, request.knowledge, request.emitters
+    )
 
 
 @app.post("/scan")
 def scan(request: ScanRequest):
-    """Run a built-in scene through Laya and the site check, as if the radio had just heard it."""
-    found, error = _scene(request.scene)
+    """Run a built-in scene, uploaded recordings, or both, through Laya and the site check."""
+    inputs, error = _inputs(request.scene, request.data, request.knowledge, request.emitters)
     if error:
         return error
     if error := _profile_error(request.profile):
         return error
+    found = inputs["scene"]
+    knowledge_parts, data_parts, jamming = inputs["knowledge"], inputs["data"], inputs["jamming"]
     try:
-        knowledge_parts = [(found["knowledge"].name, found["knowledge"].read_text(encoding="utf-8"))]
-        data_parts = [(found["data"].name, found["data"].read_text(encoding="utf-8"))]
         questions = merge_knowledge(knowledge_parts)
         observations, total = combine_observations(data_parts)
-        jamming = json.loads(found["jamming"].read_text(encoding="utf-8")) if "jamming" in found else None
-    except (OSError, json.JSONDecodeError) as exc:
-        return _error(500, f"The demo scene could not be read: {exc}")
     except InputError as exc:
         return _error(400, str(exc), exc.field)
     response = _execute(
@@ -442,19 +528,22 @@ def scan(request: ScanRequest):
         jamming,
         request.profile,
         request.setup,
+        inputs["emitters"],
     )
     if isinstance(response, dict) and _active:
-        badge = {"name": request.scene, "title": found["title"], "badge": found["badge"]}
-        _active["summary"]["scene"] = badge
-        response["summary"]["scene"] = badge
+        _active["summary"]["added"] = inputs["added"]
+        if found:
+            # The demo badge, so a built-in scene is never mistaken for a real recording.
+            _active["summary"]["scene"] = {"name": request.scene, "title": found["title"], "badge": found["badge"]}
+        response["summary"] = _active["summary"]
     return response
 
 
 @app.post("/reclassify")
 def reclassify(request: ReclassifyRequest):
-    """Classify another slice of the files from the last Library run."""
+    """Classify another slice of the files from the last scan."""
     if _source is None or _active is None:
-        return _error(400, "Run Laya from the Library first.")
+        return _error(400, "Scan first, from the Scan page.")
     if request.count is not None and request.count < 1:
         return _error(400, "The number of rows must be at least 1.")
     total = _active["summary"]["total_rows"]
@@ -487,6 +576,7 @@ def reclassify(request: ReclassifyRequest):
         _source.get("jamming"),
         _source.get("profile"),
         _source.get("setup"),
+        _source.get("emitters"),
     )
 
 

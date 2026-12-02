@@ -313,7 +313,7 @@ def contacts(profile_id, fields, profiles):
         entry = directory.get(contact_id)
         if entry is None:
             continue
-        contact = {"id": contact_id, "name": entry["name"]}
+        contact = {"id": contact_id, "name": entry["name"], "short": entry.get("short") or entry["name"]}
         for key in ("phone", "phone_alt", "email", "web", "hours", "for", "note"):
             if entry.get(key):
                 contact[key] = entry[key]

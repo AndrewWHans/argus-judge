@@ -41,14 +41,13 @@ npm run dev
 
 Then open <http://localhost:3000>. `npm run dev` starts the web app, the chat agent and the Laya service together.
 
-In the Library:
+Choose a role and, if you like, fill in the short setup. Then press **Start scan** to play a built-in scene, or use your own files:
 
-1. Under **Knowledge**, add [data/data-full.json](data/data-full.json).
-2. Under **Data**, add [data/observations-full.jsonl](data/observations-full.jsonl).
-3. Press **Run Laya**. The chat is paused while the classifier runs.
-4. When the Library shows **Active**, ask the chat what it found.
+1. On the Scan page, press **Use a recording instead** and add a data file, such as [data/observations-full.jsonl](data/observations-full.jsonl), or an rtl_power / hackrf_sweep CSV.
+2. Press **Scan recording**. The chat is paused while the classifier runs, and the same pipeline view and report follow.
+3. Ask the chat what it found.
 
-The first 100 rows are classified. Ask the chat to analyze the remaining rows, or a different number, and it runs Laya on that slice and summarizes it. **Clear**, or removing a file the result came from, drops the result.
+The first 100 rows are classified, with the built-in questions in `data/data-full.json` unless you add your own questions file. Ask the chat to analyze the remaining rows, or a different number, and it runs Laya on that slice and summarizes it. On the report, **Add data** adds more recordings or a list of the site's known emitters, then **Scan again with them**.
 
 ## Input files
 
@@ -82,7 +81,7 @@ Orange arrows are a classification run. Blue arrows are a chat turn. The dashed 
 
 | Process | Address | Job |
 |---|---|---|
-| Next.js app | `localhost:3000` | The page: the Library and the chat. Forwards file uploads to the Laya service |
+| Next.js app | `localhost:3000` | The page: sign-in, the Scan page, the report and the chat. Forwards file uploads to the Laya service |
 | LangGraph agent | `localhost:2024` | Builds each chat turn ([frontend/backend/agent.ts](frontend/backend/agent.ts)) |
 | Laya service | `localhost:8000` | Checks the files, runs the classifier, keeps the current result ([pipeline/server.py](pipeline/server.py)) |
 | Ollama | `localhost:11434` | Runs the chat model |
@@ -115,9 +114,10 @@ python -m uvicorn pipeline.server:app --host 127.0.0.1 --port 8000
 | `DELETE /context` | Forgets the current result and the stored files |
 | `GET /health` | Answers `{"status": "ok"}` |
 | `GET /profiles` | The roles on the sign-in page (military site survey, commercial ship) and their setup questions, from `data/context/user_profiles.json` |
+| `POST /contacts` | Takes `{"profile", "fields"}` and returns who that role's review cards will call, in order, for the setup screen's preview |
 | `POST /review` | Takes `{"signal_id", "profile": {"id", "fields"}, "polish"?}` and returns the review card for one flagged signal of the current result: urgency, steps, contacts and a report to copy, from `data/context/review_playbook.json`. Plain rules, no chat model; `polish` lets the chat model reword two sentences (see [PLAYBOOK.md](data/context/PLAYBOOK.md)) |
 
-`/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `GET /scene` takes the same as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, the risk summary and the scan pace, for the Scan page. A result's `site_report.risk` is the scan ordered by risk (`pipeline/risk.py`).
+`/classify` and `/scan` also take a `profile` and `setup` (the sign-in answers `site_type` and `region`): a ship's site check also knows marine radio, AIS, distress beacons and ship satellite terminals, a critical-infrastructure site is judged as a power plant, and a region outside the US swaps in the overseas frequency list. `/scan` and `POST /scene` also take added files: `data` (recordings: data files or rtl_power / hackrf_sweep CSVs, added to the scene's signals or scanned alone with `"scene": null`), `knowledge` (Laya question files, replacing the built-in ones) and `emitters` (lists of the site's known emitters, which the site check counts as normal; see `pipeline/uploads.py`). `GET /scene` takes the profile and site answers as query parameters; `POST /scene` takes `{"name", "profile", "fields"}` and also returns each signal's pipeline trace with its review card, the risk summary and the scan pace, for the Scan page. A result's `site_report.risk` is the scan ordered by risk (`pipeline/risk.py`).
 
 One result is kept at a time, in memory. A second run started while one is going is refused.
 
@@ -219,7 +219,7 @@ python -m pytest tests
 | Path | What is there |
 |---|---|
 | [pipeline/](pipeline/) | The classifier wrapper, file checks, chat context and the HTTP service |
-| [frontend/](frontend/) | The dashboard: Library, chat, the LangGraph agent and the proxies |
+| [frontend/](frontend/) | The dashboard: Scan page, report, chat, the LangGraph agent and the proxies |
 | [finetune/](finetune/) | Data converters, dataset builder, training and evaluation scripts |
 | [data/](data/) | The knowledge files, the 774 test observations and the training observations |
 | [tests/](tests/) | Tests for file checking, the chat context, checkpoint selection and the HTTP service |

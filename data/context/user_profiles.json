@@ -15,7 +15,7 @@
             "Critical infrastructure (power, water, comms)",
             "Training area"
           ],
-          "hint": "Sets which signals count as normal here: critical infrastructure is judged as a power plant, the others as the demo site."
+          "hint": "Sets which signals count as normal here"
         },
         {
           "id": "region",
@@ -28,19 +28,37 @@
             "Africa",
             "Other"
           ],
-          "hint": "Sets the frequency list: the US table in the United States, an overseas list elsewhere. In Europe and the Middle East, a GPS signal is Act now."
+          "hint": "Sets the frequency rules and how urgent GPS issues are"
         },
         {
           "id": "unit_spectrum_manager_phone",
           "label": "Unit spectrum manager / S6 phone",
           "type": "phone",
-          "hint": "Tap-to-call number for your spectrum manager on review cards. Blank shows \"not set up yet\"."
+          "hint": "Shown with tap-to-call on your review cards"
         },
         {
           "id": "team_leader_phone",
           "label": "Team leader phone",
           "type": "phone",
-          "hint": "Tap-to-call number for your team leader, the first contact on every review card."
+          "hint": "Shown with tap-to-call on your review cards"
+        }
+      ],
+      "setup_sections": [
+        {
+          "id": "where_working",
+          "title": "Where you're working",
+          "fields": [
+            "site_type",
+            "region"
+          ]
+        },
+        {
+          "id": "who_to_call",
+          "title": "Who to call",
+          "fields": [
+            "team_leader_phone",
+            "unit_spectrum_manager_phone"
+          ]
         }
       ],
       "contacts_in_order": [
@@ -63,7 +81,7 @@
           "id": "ship_name",
           "label": "Ship name",
           "type": "text",
-          "hint": "Goes on the report you copy from a review card."
+          "hint": "Goes on the report you copy from a review card"
         },
         {
           "id": "mode",
@@ -73,7 +91,7 @@
             "Coastal",
             "Open sea"
           ],
-          "hint": "Goes on the report you copy, so whoever reads it knows where the ship was."
+          "hint": "Goes on the report you copy from a review card"
         },
         {
           "id": "region",
@@ -86,19 +104,44 @@
             "Baltic",
             "Other"
           ],
-          "hint": "Sets the frequency list and who to report to: US waters use the US table and NAVCEN; other seas an overseas list and UKMTO or the NATO Shipping Centre. In the Red Sea, Gulf, Mediterranean, Black Sea and Baltic, a GPS signal is Act now."
+          "hint": "Picks who to report to, e.g. UKMTO in the Red Sea and Gulf"
         },
         {
           "id": "flag",
           "label": "Flag state",
           "type": "text",
-          "hint": "A US flag adds NAVCEN to your contacts. Also goes on the report you copy."
+          "hint": "US-flag ships also report GPS problems to NAVCEN"
         },
         {
           "id": "company_cso_phone",
           "label": "Company Security Officer phone",
           "type": "phone",
-          "hint": "Tap-to-call number for your Company Security Officer on review cards. Blank shows \"not set up yet\"."
+          "hint": "Shown with tap-to-call on your review cards"
+        }
+      ],
+      "setup_sections": [
+        {
+          "id": "your_ship",
+          "title": "Your ship",
+          "fields": [
+            "ship_name",
+            "flag"
+          ]
+        },
+        {
+          "id": "where_you_are",
+          "title": "Where you are",
+          "fields": [
+            "region",
+            "mode"
+          ]
+        },
+        {
+          "id": "who_to_call",
+          "title": "Who to call",
+          "fields": [
+            "company_cso_phone"
+          ]
         }
       ],
       "contacts_in_order": [
@@ -150,6 +193,7 @@
   "contacts": {
     "navcen": {
       "name": "US Coast Guard Navigation Center (NAVCEN)",
+      "short": "NAVCEN",
       "phone": "+1 703-313-5900",
       "hours": "24/7",
       "web": "https://www.navcen.uscg.gov/report-a-problem",
@@ -159,6 +203,7 @@
     },
     "ukmto": {
       "name": "UK Maritime Trade Operations (UKMTO)",
+      "short": "UKMTO",
       "phone": "+44 2392 222060",
       "phone_alt": [
         "+44 7779 966976",
@@ -174,6 +219,7 @@
     },
     "nato_shipping": {
       "name": "NATO Shipping Centre (NSC)",
+      "short": "NATO Shipping Centre",
       "phone": "+44 1923 956574",
       "hours": "24/7 duty officer",
       "email": "info@shipping.nato.int",
@@ -184,18 +230,21 @@
     },
     "ship_master": {
       "name": "Officer of the watch / Master",
+      "short": "Officer of the watch",
       "phone": null,
       "for": "Always first on board.",
       "configurable": false
     },
     "company_cso": {
       "name": "Company Security Officer (CSO)",
+      "short": "CSO",
       "phone": null,
       "configurable": true,
       "for": "Company reporting after the bridge is informed."
     },
     "unit_spectrum_manager": {
       "name": "Unit spectrum manager / S6",
+      "short": "S6",
       "phone": null,
       "configurable": true,
       "for": "First call for interference on a military site survey. Interference is resolved at the lowest level first and reported up the chain of command under the Joint Spectrum Interference Resolution (JSIR) program (CJCSM 3320.02E).",
@@ -204,6 +253,7 @@
     },
     "team_leader": {
       "name": "Survey team leader / commander",
+      "short": "Team leader",
       "phone": null,
       "configurable": true,
       "for": "Always first on a military survey."

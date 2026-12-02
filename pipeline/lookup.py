@@ -140,15 +140,18 @@ def site_for(profile=None, fields=None):
     return site
 
 
-def for_profile(profile=None, bands=None, site=None, profiles=None, fields=None):
+def for_profile(profile=None, bands=None, site=None, profiles=None, fields=None, emitters=None):
     """The band table and site profile, adjusted for who is using Argus.
 
     The sign-in answers pick the site profile (site_for). A commercial ship also loads
     bands_maritime.csv and adds its profile's extra_expected_bands to the site's
-    expected list. No profile, or one with no extras, leaves both as they are.
+    expected list. No profile, or one with no extras, leaves both as they are. `emitters`
+    is the site's list of known emitters (pipeline/uploads.py), if one was added.
     """
     bands = list(bands if bands is not None else load_bands())
     site = dict(site if site is not None else site_for(profile, fields))
+    if emitters:
+        site["known_emitters"] = list(site.get("known_emitters", [])) + list(emitters)
     if not profile:
         return bands, site
     profiles = profiles if profiles is not None else load_profiles()
@@ -247,6 +250,7 @@ def _names(bands):
 # Everyday names for what a signal probably is, by the band it matched. Used by the
 # dashboard's site report so a non-expert sees "Drones" rather than band names.
 MYSTERY = "Mystery signals"
+KNOWN = "Known emitters"
 KIND_BY_BAND = {
     "wifi_24": "Wi-Fi & Bluetooth",
     "wifi_5": "Wi-Fi & Bluetooth",
@@ -357,6 +361,27 @@ def check(observation, bands, site):
                 title="On the restricted list",
             )
 
+    alert = [band for band in in_range if band["flag"] == "alert_any_signal"]
+    if alert:
+        band = alert[0]
+        return _result(site, REVIEW, alert, f"{where} is in {band['name']}. {band['meaning']}", band["check_next"], True,
+                       title=ALERT_TITLES.get(band["id"], "Something on GPS"))
+
+    # The site's own list of known devices (pipeline/uploads.py). It never overrides the
+    # restricted list or GPS above: a known device there still needs a look.
+    for entry in site.get("known_emitters", []):
+        if entry["low_hz"] <= hertz <= entry["high_hz"]:
+            return _result(
+                site,
+                EXPECTED,
+                in_range,
+                f"{where} matches {entry['name']}, on this site's list of known emitters.",
+                "None needed while it matches the list. Update the list if the device changes.",
+                any(band["flag"] == "protected" for band in in_range),
+                title="Known at this site",
+                kind=KIND_BY_BAND.get(in_range[0]["id"], KNOWN) if in_range else KNOWN,
+            )
+
     if not in_range:
         return _result(
             site,
@@ -366,12 +391,6 @@ def check(observation, bands, site):
             "Look it up by frequency and width in Artemis-DB (sigidwiki).",
             title="Not on our map",
         )
-
-    alert = [band for band in in_range if band["flag"] == "alert_any_signal"]
-    if alert:
-        band = alert[0]
-        return _result(site, REVIEW, alert, f"{where} is in {band['name']}. {band['meaning']}", band["check_next"], True,
-                       title=ALERT_TITLES.get(band["id"], "Something on GPS"))
 
     fits = [
         band
@@ -436,9 +455,10 @@ def check(observation, bands, site):
     return _result(site, EXPECTED, expected + drones, reason, band["check_next"], protected, title="Normal here")
 
 
-def check_all(observations, bands=None, site=None, profile=None, fields=None):
-    """Site-check every signal. `profile` is a user profile id from user_profiles.json, `fields` its sign-in answers."""
-    bands, site = for_profile(profile, bands, site, fields=fields)
+def check_all(observations, bands=None, site=None, profile=None, fields=None, emitters=None):
+    """Site-check every signal. `profile` is a user profile id from user_profiles.json, `fields` its
+    sign-in answers, `emitters` the site's known emitters."""
+    bands, site = for_profile(profile, bands, site, fields=fields, emitters=emitters)
     return [check(observation, bands, site) for observation in observations]
 
 

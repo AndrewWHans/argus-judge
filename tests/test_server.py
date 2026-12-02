@@ -24,7 +24,7 @@ ROWS = [
 ]
 
 
-def fake_run(questions, observations, profile=None, fields=None):
+def fake_run(questions, observations, profile=None, fields=None, emitters=None):
     # Row 0 gets the first answer (Morse), every other row gets "other".
     first = next(iter(questions["mode"]["criteria"]))
     return [
@@ -126,7 +126,7 @@ def test_clearing_the_context(client):
     assert client.get("/context").json()["active"] is False
     refused = client.post("/reclassify", json={"count": 1})
     assert refused.status_code == 400
-    assert "Library" in refused.json()["error"]
+    assert "Scan first" in refused.json()["error"]
 
 
 def test_reclassify_remaining_replaces_the_window(client):
@@ -175,7 +175,7 @@ def test_reclassify_clamps_a_count_past_the_end(client):
 def test_reclassify_without_a_run_is_a_400(client):
     response = client.post("/reclassify", json={"remaining": True})
     assert response.status_code == 400
-    assert "Library" in response.json()["error"]
+    assert "Scan first" in response.json()["error"]
 
 
 def test_reclassify_remaining_when_nothing_is_left_is_a_400(client):
@@ -349,11 +349,11 @@ def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
     assert signals and all("triage" not in signal for signal in signals)
 
 
-def fake_run_with_site_check(questions, observations, profile=None, fields=None):
+def fake_run_with_site_check(questions, observations, profile=None, fields=None, emitters=None):
     # Laya is faked; the site check is the real one, since it decides the verdict.
     return [
         {**row, "lookup": result}
-        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations, profile=profile, fields=fields))
+        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations, profile=profile, fields=fields, emitters=emitters))
     ]
 
 
@@ -585,3 +585,124 @@ def test_scene_gives_the_same_risk_summary_and_its_pace(client, monkeypatch):
 def test_the_scan_pace_is_kept_sensible(monkeypatch, value, expected):
     monkeypatch.setenv("ARGUS_SCAN_PACE", value)
     assert server.scan_pace_s() == expected
+
+
+# --- Setup preview and uploads --------------------------------------------------------------
+
+
+def preview(client, profile, fields):
+    found = client.post("/contacts", json={"profile": profile, "fields": fields}).json()["contacts"]
+    return [(contact["short"], contact["status"]) for contact in found]
+
+
+def test_the_military_preview_calls_team_leader_then_s6(client):
+    assert preview(client, "military_site_survey", {}) == [("Team leader", "not_set_up"), ("S6", "not_set_up")]
+    assert preview(client, "military_site_survey", {"team_leader_phone": "+1 555 0101"}) == [
+        ("Team leader", "ok"),
+        ("S6", "not_set_up"),
+    ]
+
+
+def test_the_ship_preview_follows_the_sea_area_and_flag(client):
+    gulf = "Red Sea / Gulf of Aden / Gulf of Oman / Persian Gulf"
+    assert preview(client, "commercial_ship", {"region": gulf, "company_cso_phone": "+44 20 7946 0000"}) == [
+        ("Officer of the watch", "on_board"),
+        ("CSO", "ok"),
+        ("UKMTO", "ok"),
+        ("NATO Shipping Centre", "ok"),
+    ]
+    assert [short for short, _ in preview(client, "commercial_ship", {"region": "Baltic", "flag": "USA"})] == [
+        "Officer of the watch",
+        "CSO",
+        "NATO Shipping Centre",
+        "NAVCEN",
+    ]
+
+
+def test_the_preview_refuses_an_unknown_role(client):
+    assert client.post("/contacts", json={"profile": "pirate"}).status_code == 400
+
+
+def test_profiles_give_the_setup_sections_in_field_order(client):
+    found = {entry["id"]: entry for entry in client.get("/profiles").json()["profiles"]}
+    assert [section["title"] for section in found["commercial_ship"]["setup_sections"]] == [
+        "Your ship",
+        "Where you are",
+        "Who to call",
+    ]
+    for entry in found.values():
+        listed = [field for section in entry["setup_sections"] for field in section["fields"]]
+        assert sorted(listed) == sorted(field["id"] for field in entry["setup_fields"])
+        assert all(field["hint"] for field in entry["setup_fields"])
+
+
+RECORDING = {"name": "my-capture.jsonl", "text": "\n".join(json.dumps(row) for row in ROWS)}
+EMITTERS = {"name": "known.json", "text": json.dumps([{"name": "Ham club repeater", "low_mhz": 14.2, "high_mhz": 14.25}])}
+
+
+def test_a_recording_alone_is_scanned_with_the_built_in_questions(scene_client):
+    summary = scene_client.post("/scan", json={"scene": None, "data": [RECORDING]}).json()["summary"]
+    assert summary["observations"] == 2
+    assert summary["data_name"] == "my-capture.jsonl"
+    assert summary["knowledge_name"] == "data-full.json"
+    assert "scene" not in summary  # not a demo: no demo badge
+    assert summary["added"]["recordings"] == ["my-capture.jsonl"]
+    # The chat reads the same result.
+    assert "my-capture.jsonl" in scene_client.get("/context").json()["context"]
+
+
+def test_added_recordings_and_emitters_join_the_scene(scene_client):
+    summary = scene_client.post(
+        "/scan", json={"scene": "drone", "data": [RECORDING], "emitters": [EMITTERS]}
+    ).json()["summary"]
+    assert summary["observations"] == 4 + 2
+    assert summary["scene"]["name"] == "drone"
+    assert summary["added"] == {
+        "recordings": ["my-capture.jsonl"],
+        "knowledge": [],
+        "emitters": ["known.json"],
+        "known_emitters": 1,
+    }
+    known = [item for item in summary["site_report"]["signals"] if item["title"] == "Known at this site"]
+    assert [item["id"] for item in known] == ["1"]  # 14.23 MHz matches the repeater
+    # A later slice keeps the known emitters.
+    again = scene_client.post("/reclassify", json={"count": 6}).json()["summary"]["site_report"]["signals"]
+    assert any(item["title"] == "Known at this site" for item in again)
+
+
+def test_uploaded_questions_replace_the_built_in_ones(scene_client):
+    knowledge = {"name": "my-questions.json", "text": json.dumps(QUESTIONS)}
+    summary = scene_client.post("/scan", json={"scene": None, "data": [RECORDING], "knowledge": [knowledge]}).json()[
+        "summary"
+    ]
+    assert summary["knowledge_name"] == "my-questions.json"
+
+
+def test_a_sweep_csv_can_be_scanned(scene_client):
+    from tests.test_sweep import rtl_power_lines
+
+    sweep = {"name": "sweep.csv", "text": rtl_power_lines(3, signals=[(91.4e6, 91.6e6, -30, None)])}
+    summary = scene_client.post("/scan", json={"scene": None, "data": [sweep]}).json()["summary"]
+    assert summary["observations"] == 1
+    assert summary["site_report"]["signals"][0]["kind"] == "Radio stations"
+
+
+def test_scene_previews_an_uploaded_recording(client):
+    scene = client.post("/scene", json={"name": None, "data": [RECORDING], "profile": "military_site_survey"}).json()
+    assert [signal["id"] for signal in scene["signals"]] == ["0", "1"]
+    assert scene["badge"] is None and scene["risk"]["levels"]
+    assert scene["title"].startswith("Notre Dame")
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({"scene": None}, "data"),
+        ({"scene": None, "data": [{"name": "bad.json", "text": "{oops"}]}, "data"),
+        ({"scene": "drone", "emitters": [{"name": "bad.json", "text": "[]"}]}, "emitters"),
+    ],
+)
+def test_bad_uploads_say_which_file_is_wrong(client, body, field):
+    res = client.post("/scan", json=body)
+    assert res.status_code == 400
+    assert res.json()["field"] == field
