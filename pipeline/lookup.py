@@ -325,7 +325,65 @@ def _nearby_reason(site, bands):
 
 
 def check(observation, bands, site):
-    """Sort one signal into expected, unknown or needs_review, and say why."""
+    """Sort one signal into expected, unknown or needs_review, and say why.
+
+    Also returns where it was heard (`frequency_hz`) and the name of the band it matched
+    best (`band`, None when no band covers it), for the Data page.
+    """
+    result = _check(observation, bands, site)
+    names = {band["id"]: band["name"] for band in bands}
+    result["frequency_hz"] = observation["center_frequency_hz"]
+    result["band"] = names.get(result["matches"][0]) if result["matches"] else None
+    return result
+
+
+# Why a band is worth watching here, most urgent first (bands_to_watch).
+WATCH_PRIORITY = ("restricted", "any_signal", "drone", "safety")
+
+
+def bands_to_watch(bands, site):
+    """The bands to keep an eye on at this site, most urgent first, each with a one-line why.
+
+    restricted: on the site's restricted list. any_signal: any signal there needs a look (GPS L1).
+    drone: drone control and video links. safety: protected safety bands normally heard here
+    (listen only). Ordinary expected bands are left out: nothing to watch there.
+    """
+    watch = []
+    for entry in site["restricted"]:
+        watch.append(
+            {
+                "id": entry.get("id") or entry["name"],
+                "name": entry["name"],
+                "low_hz": entry["low_mhz"] * 1e6,
+                "high_hz": entry["high_mhz"] * 1e6,
+                "priority": "restricted",
+                "why": entry["why"],
+            }
+        )
+    for band in bands:
+        if band["flag"] == "alert_any_signal":
+            priority = "any_signal"
+        elif band["drone_link"]:
+            priority = "drone"
+        elif band["flag"] == "protected" and band["id"] in site["expected_bands"]:
+            priority = "safety"
+        else:
+            continue
+        watch.append(
+            {
+                "id": band["id"],
+                "name": band["name"],
+                "low_hz": band["low_hz"],
+                "high_hz": band["high_hz"],
+                "priority": priority,
+                "why": band["meaning"],
+            }
+        )
+    # Stable sort: within a priority, the band table's order (low to high frequency).
+    return sorted(watch, key=lambda entry: WATCH_PRIORITY.index(entry["priority"]))
+
+
+def _check(observation, bands, site):
     hertz = observation["center_frequency_hz"]
     width = observation.get("bandwidth_hz", 0) or 0
     modulation = observation.get("modulation", "unknown")

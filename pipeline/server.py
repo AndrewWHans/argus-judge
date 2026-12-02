@@ -11,12 +11,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from pipeline import analysis, checkpoint, live_session, review, risk, trace
+from pipeline import analysis, checkpoint, live_session, reliability, review, risk, trace
 from pipeline.context import build_context, build_summary, is_jamming_flagged
 from pipeline.live_context import build_live_context, build_live_summary
 from pipeline.live_session import LiveSession
 from pipeline.inputs import MAX_OBSERVATIONS, InputError, combine_observations, merge_knowledge
-from pipeline.lookup import SITE_FIELDS, check_all, for_profile, load_profiles, provenance, site_for
+from pipeline.lookup import (
+    SITE_FIELDS,
+    bands_to_watch,
+    check_all,
+    for_profile,
+    load_profiles,
+    provenance,
+    site_for,
+)
 from pipeline.uploads import parse_emitters, recording_parts
 
 app = FastAPI(title="Laya pipeline")
@@ -566,6 +574,32 @@ def scene_with_fields(request: SceneRequest):
     return _scene_payload(
         request.name, request.profile, request.fields, request.data, request.knowledge, request.emitters
     )
+
+
+@app.get("/model-health")
+def model_health():
+    """How reliable each classifier class is, which radios suit it (data/context/, from
+    scripts/build_reliability.py), and the known issues (data/context/known_issues.json).
+    Read-only; nothing here runs a model."""
+    found = reliability.load()
+    if found is None:
+        return _error(404, "No model reliability data. Run python scripts/build_reliability.py.")
+    return {**found, "known_issues": reliability.load_known_issues()}
+
+
+@app.get("/bands")
+def bands(profile: str | None = None, site_type: str | None = None, region: str | None = None):
+    """The bands to keep an eye on at this site, most urgent first (pipeline/lookup.py bands_to_watch).
+
+    For the signed-in role and its site answers, like the site check (a ship also watches
+    marine bands). From the band table and the site profile only; nothing here runs a model."""
+    if error := _profile_error(profile):
+        return error
+    try:
+        band_table, site = for_profile(profile, fields=_site_setup({"site_type": site_type, "region": region}))
+    except (OSError, ValueError, KeyError) as exc:
+        return _error(500, f"The band table or site profile could not be read: {exc}")
+    return {"site": site.get("name", "this site"), "bands": bands_to_watch(band_table, site)}
 
 
 @app.post("/scan")

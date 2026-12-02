@@ -7,7 +7,7 @@ import type { SiteGroup, SiteReport as SiteReportData } from "@/hooks/use-analys
 import { LocationLine } from "@/components/location-line";
 import { ReviewCard } from "@/components/review-card";
 import { frequencyText, LEVEL_DOT } from "@/components/scan-hero";
-import { translateKind, translateTitle, useT } from "@/lib/i18n";
+import { translateKind, translateTitle, useT, type MessageKey } from "@/lib/i18n";
 import { hasGpsInterference, type SensorLocation } from "@/lib/packet";
 import type { CardField } from "@/lib/review";
 import {
@@ -59,6 +59,31 @@ const SeeAll: FC<{ open: boolean; onToggle: () => void; controls: string }> = ({
     </button>
   );
 };
+
+/**
+ * The verdict in the chosen language. Rebuilt from the counts with the same wording as
+ * build_site_report in pipeline/context.py, so it can be translated.
+ */
+export function verdictText(
+  report: SiteReportData,
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string,
+): { headline: string; explain: string; explainInEnglish?: boolean } {
+  const site = report.site;
+  if (report.jamming?.flagged) {
+    // The reason comes from the scenario's jamming assessment, in English.
+    return { headline: t("verdict.jamming"), explain: report.jamming.reason, explainInEnglish: true };
+  }
+  if (report.verdict === "review") {
+    const n = report.counts.needs_review;
+    const form = n === 1 ? "one" : "other";
+    return { headline: t(`verdict.review.${form}`, { n }), explain: t(`explain.review.${form}`, { n, site }) };
+  }
+  if (report.verdict === "unknown") {
+    const n = report.counts.unknown;
+    return { headline: t("verdict.unknown"), explain: t(n === 1 ? "explain.unknown.one" : "explain.unknown.other", { n }) };
+  }
+  return { headline: t("verdict.normal"), explain: t("explain.normal", { site }) };
+}
 
 const ItemList: FC<{ id: string; items: RiskItem[]; level: Level }> = ({ id, items, level }) => (
   <ul id={id} className="mt-2 flex flex-col gap-1.5">

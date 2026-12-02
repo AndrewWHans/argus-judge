@@ -40,6 +40,22 @@ def run(questions, observations, profile=None, fields=None, emitters=None):
     # The site check needs no GPU: plain rules over the files in data/context/.
     lookups = check_all(observations, profile=profile, fields=fields, emitters=emitters)
     return [
-        {"id": observation["id"], "state": describe(observation), "answers": answer, "lookup": lookup}
+        {
+            "id": observation["id"],
+            "state": describe(observation),
+            "answers": answer,
+            "lookup": lookup,
+            **classifier_fields(observation),
+        }
         for observation, answer, lookup in zip(observations, answers, lookups)
     ]
+
+
+def classifier_fields(observation):
+    """The signal classifier's class, where it came from, and the capture's sample rate, when the row has them.
+
+    context.py reads these to say how far to trust the class (pipeline/reliability.py).
+    `class_source` is "placeholder" in the demo files; real classifier rows have none.
+    """
+    keys = ("signal_class", "class_source", "sample_rate_hz")
+    return {key: observation[key] for key in keys if observation.get(key) is not None}

@@ -25,6 +25,11 @@ export type SiteReport = {
     reason: string;
     check_next: string;
     protected: boolean;
+    /** Where it was heard and the band it matched (pipeline/lookup.py check); absent in older results. */
+    frequency_hz?: number | null;
+    band?: string | null;
+    /** Only on signals the classifier labelled (pipeline/context.py classifier_info). */
+    classifier?: ClassifierInfo;
   }[];
   more_flagged: number;
   /** Every signal, worst first, for the category buttons. */
@@ -34,6 +39,20 @@ export type SiteReport = {
   jamming?: JammingAssessment;
   /** The scan as risk levels (pipeline/risk.py): the report's order, counts and scan log. */
   risk?: RiskSummary | null;
+};
+
+export type ReliabilityTier = "well_tested" | "limited" | "not_tested";
+export type RadioStatus = "supported" | "partial" | "not_supported";
+
+/** How far to trust the classifier's class for one signal (pipeline/reliability.py describe). */
+export type ClassifierInfo = {
+  signal_class: string;
+  name?: string;
+  tier: ReliabilityTier | null;
+  note: string;
+  compatibility?: { sample_rate_hz: number; radio: string | null; status: RadioStatus; reason: string };
+  /** "placeholder" for the demo files' sample classes; absent for real classifier output. */
+  source?: string;
 };
 
 export type JammingAssessment = {

@@ -352,8 +352,12 @@ def test_scene_still_plays_when_the_site_check_cannot_load(client, monkeypatch):
 def fake_run_with_site_check(questions, observations, profile=None, fields=None, emitters=None):
     # Laya is faked; the site check is the real one, since it decides the verdict.
     return [
-        {**row, "lookup": result}
-        for row, result in zip(fake_run(questions, observations), lookup.check_all(observations, profile=profile, fields=fields, emitters=emitters))
+        {**row, "lookup": result, **analysis.classifier_fields(observation)}
+        for row, result, observation in zip(
+            fake_run(questions, observations),
+            lookup.check_all(observations, profile=profile, fields=fields, emitters=emitters),
+            observations,
+        )
     ]
 
 
@@ -706,3 +710,64 @@ def test_bad_uploads_say_which_file_is_wrong(client, body, field):
     res = client.post("/scan", json=body)
     assert res.status_code == 400
     assert res.json()["field"] == field
+
+def test_model_health_returns_the_class_table_and_radios(client):
+    res = client.get("/model-health")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["reliability"]["classes"]["wifi"]["tier"] == "well_tested"
+    assert {radio["id"] for radio in data["radios"]["radios"]} == {"hackrf_one", "rtl_sdr", "usrp_b205mini"}
+    assert data["reliability"]["headline"]["window_accuracy"] == 0.9144
+    assert data["reliability"]["classes"]["lora"]["most_confused_with"]["class"] == "other_ism"
+    assert data["reliability"]["datasets"]["rtl_433"]["open_licence"] is False
+    assert data["known_issues"]["source"].startswith("Gabriel's wave 5 data audit")
+    assert len(data["known_issues"]["issues"]) == 6
+
+
+def test_classified_rows_carry_reliability_in_the_report(client, monkeypatch):
+    def fake_run_keeping_classifier(questions, observations, profile=None, fields=None, emitters=None):
+        return [
+            {**row, "lookup": result, **analysis.classifier_fields(observation)}
+            for row, result, observation in zip(
+                fake_run(questions, observations), lookup.check_all(observations), observations
+            )
+        ]
+
+    monkeypatch.setattr(analysis, "run", fake_run_keeping_classifier)
+    data = [
+        {
+            "id": 0,
+            "center_frequency_hz": 2437000000,
+            "bandwidth_hz": 20000000,
+            "modulation": "unknown",
+            "signal_class": "wifi",
+            "sample_rate_hz": 2.4e6,
+        },
+        {"id": 1, "center_frequency_hz": 2441000000, "bandwidth_hz": 1000000, "modulation": "unknown"},
+    ]
+    summary = client.post("/classify", json=body(data=json.dumps(data))).json()["summary"]
+    signals = {item["id"]: item for item in summary["site_report"]["signals"]}
+    assert signals["0"]["classifier"]["tier"] == "well_tested"
+    assert signals["0"]["classifier"]["compatibility"]["status"] == "not_supported"
+    assert "classifier" not in signals["1"]
+    assert "Signal classifier" in client.get("/context").json()["context"]
+
+
+def test_demo_scan_marks_its_classes_as_placeholders(scene_client):
+    signals = scene_client.post("/scan", json={"scene": "campus"}).json()["summary"]["site_report"]["signals"]
+    classified = [item for item in signals if "classifier" in item]
+    assert classified, "the campus demo should carry sample classes"
+    assert all(item["classifier"]["source"] == "placeholder" for item in classified)
+    by_id = {item["id"]: item for item in signals}
+    assert by_id["0"]["classifier"]["signal_class"] == "wifi"
+    assert by_id["6"]["classifier"]["signal_class"] == "gnss_jammer"
+    assert "sample class for the demo" in scene_client.get("/context").json()["context"]
+
+
+def test_bands_lists_what_to_watch_at_this_site(client):
+    res = client.get("/bands")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["site"] == lookup.load_site()["name"]
+    assert data["bands"][0]["priority"] in ("restricted", "any_signal")
+    assert {"id", "name", "low_hz", "high_hz", "priority", "why"} <= set(data["bands"][0])

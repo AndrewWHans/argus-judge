@@ -15,6 +15,8 @@ jamming scenario.
 import json
 from pathlib import Path
 
+from context_sources.placeholder_classes import annotate
+
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "data" / "contract"
 SCENES = ROOT / "data" / "scenes"
@@ -38,7 +40,8 @@ def detection_row(detection, source_name):
     if "duty_cycle" in detection:
         row["duty_cycle"] = detection["duty_cycle"]
     row["note"] = f"From Andrew's {source_name}, detection {detection['detection_id']}; illustrative, not a real capture."
-    return row
+    # A sample class by band, so the report's "How sure?" chips show in the demo.
+    return annotate(row)
 
 
 def convert(scenario, source_name):
