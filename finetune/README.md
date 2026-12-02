@@ -98,7 +98,7 @@ python -m finetune.evaluate --checkpoint models/laya-rf-modes --test finetune/ou
 python -m pipeline
 ```
 
-The pipeline and the dashboard load `models/laya-rf-modes` by default, and stop with an error when it is missing. To use it on another machine, copy the whole checkpoint folder (about 800 MB) to the same place, or put it elsewhere and point `LAYA_CHECKPOINT` at it. `models/` is not committed.
+The pipeline and the dashboard load `models/laya-rf-modes` by default, and stop with an error when it is missing. To use it on another machine, copy the whole checkpoint folder (about 800 MB) to the same place, or put it elsewhere and point `LAYA_CHECKPOINT` at it. `models/` is not committed, except the small `models/signal-classifier/`.
 
 ## If something goes wrong
 
@@ -158,6 +158,131 @@ python finetune/crc/merge.py nist_radar  # when every task is done -> data/train
 
 DroneRF: download the 23 `.rar` archives (4 GB) from Mendeley into `data/raw/dronerf/`, then `python -m finetune.sources.dronerf --hist`. The CSVs are read straight from the archives (`unrar-cffi`), about 4 s per recording.
 
+## Signal classifier (RadioHound)
+
+A second, separate model for the live demo. It is a LightGBM classifier, not Laya. It looks at the I/Q samples of each signal found in a HackRF capture and names it with one of 9 demo classes: `bluetooth`, `carrier`, `cellular`, `fm_broadcast`, `keyfob_ook`, `noise`, `psk`, `qam` or `wifi`. It also gives a confidence, and the answer is `unknown` when the confidence is too low. As a by-product, it names the modulation (12 fine classes, such as BPSK, 64QAM or GFSK). A demo class's probability is the sum of its fine classes' probabilities (`sources/radiohound.py::SERVICE`).
+
+It trains on the over-the-air RadioHound recordings (`collect/README.md`): one Keysight generator, one HackRF, one signal at a time. The features (`pipeline/signal_features.py`) don't depend on absolute power. There is no power, noise floor, SNR, centre frequency or offset among them, so the model can't learn the lab setup. The live pipeline measures the same features and calls `pipeline.signal_classifier.classify(load(), iq, sample_rate, centre)`.
+
+### Rebuilding
+
+```bash
+python -m collect.dataset fetch                    # 228 MB of recordings into data/
+python -m finetune.sources.radiohound              # audit: in-band SNR, clipped and dropped recordings
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m finetune.radiohound_dataset   # 9 views, ~8 min on 16 cores
+python -W ignore -m finetune.train_classifier      # ~2 min
+```
+
+The last step writes `models/signal-classifier/` (`model.txt` and `meta.json`, 6 MB). The model is committed so the demo laptop gets it with `git pull`: commit it again after a retrain and the full report, `finetune/out/classifier_report.md`. `meta.json` stores the feature list, and the loader refuses a model trained on other features.
+
+How it is tested:
+- Every split is by **group** (a plan row, meaning its RF-off and RF-on recordings together), because recordings of one row are near-duplicates.
+- A fifth of the 213 groups is set aside as **test groups**. Every choice is made on 5-fold out-of-fold scores of the other 170: the training view, the temperature and the thresholds.
+- The **stress view** is the same test windows with noise down to about 0 dB SNR, frequency shift, IQ imbalance, ambient noise and 8-bit requantisation always applied. It is the closest we have to a real room.
+
+### Results
+
+Test groups, demo classes (seed 20261126):
+
+| class | clean: windows | clean: accuracy | stress: windows | stress: accuracy |
+|---|---|---|---|---|
+| bluetooth | 80 | 100.0% | 61 | 98.4% |
+| cellular | 120 | 100.0% | 63 | 61.9% |
+| fm_broadcast | 120 | 100.0% | 65 | 70.8% |
+| keyfob_ook | 63 | 95.2% | 24 | 87.5% |
+| noise | 312 | 96.8% | 249 | 98.4% |
+| psk | 400 | 100.0% | 146 | 79.5% |
+| qam | 400 | 99.5% | 147 | 80.3% |
+| wifi | 60 | 100.0% | 38 | 86.8% |
+| **all** | 1,555 | **99.0%** (balanced 98.9%) | 793 | **85.5%** (balanced 82.9%) |
+
+The test groups hold no `carrier`. CW has only 6 groups, and the split put none of them in the test fifth. Carrier scores 97.5% in the held-out power run below. Modulation (fine class) accuracy is 97.2% clean and 76.5% stress. Its main confusion is 64QAM taken for 16QAM (28 of 200 clean windows).
+
+Stress confusion matrix (rows are the truth):
+
+| true \ predicted | bluetooth | carrier | cellular | fm_broadcast | keyfob_ook | noise | psk | qam | wifi |
+|---|---|---|---|---|---|---|---|---|---|
+| **bluetooth** | 60 | · | · | · | · | · | · | · | 1 |
+| **cellular** | · | · | 39 | · | 2 | 10 | 4 | 8 | · |
+| **fm_broadcast** | · | 6 | · | 46 | 1 | 1 | 6 | 5 | · |
+| **keyfob_ook** | · | · | · | · | 21 | 1 | · | 2 | · |
+| **noise** | · | 1 | · | 1 | · | 245 | 1 | 1 | · |
+| **psk** | · | · | 1 | 2 | · | 4 | 116 | 23 | · |
+| **qam** | · | 2 | 4 | · | · | 5 | 18 | 118 | · |
+| **wifi** | 1 | · | · | · | · | · | 4 | · | 33 |
+
+Under stress, PSK and QAM get mixed up, and wide cellular OFDM is sometimes taken for noise.
+
+By generator power (test groups, signals only; for PSK and QAM, −40/−30/−20 dBm is a median in-band SNR of about 17/27/37 dB before the stress noise):
+
+| power | clean: accuracy | stress: accuracy | stress: coverage | stress: accuracy when answered |
+|---|---|---|---|---|
+| −40 dBm | 98.7% | 57.3% | 60.0% | 75.6% |
+| −30 dBm | 100.0% | 76.4% | 86.2% | 84.0% |
+| −20 dBm | 100.0% | 87.1% | 90.8% | 91.8% |
+
+### Confidence and "unknown"
+
+The probabilities are calibrated with one temperature, 1.33, fitted on the out-of-fold scores of the clean and stress windows together. The expected calibration error drops from 1.8% to 1.2%:
+
+| confidence | windows | mean confidence | accuracy |
+|---|---|---|---|
+| 0.00–0.50 | 419 | 40.2% | 38.7% |
+| 0.50–0.70 | 472 | 59.7% | 55.9% |
+| 0.70–0.80 | 271 | 75.2% | 74.9% |
+| 0.80–0.90 | 440 | 85.3% | 88.0% |
+| 0.90–0.95 | 395 | 92.9% | 96.2% |
+| 0.95–1.00 | 7,118 | 99.2% | 99.7% |
+
+The answer is `unknown` below a confidence of **0.54**. That is the lowest threshold whose answered stress windows are at least 90% right (out-of-fold). The threshold is picked on the stress windows alone. Clean windows are 80% of the pool and almost all right, so on the pool every threshold reaches 90%, and the model would never say "unknown". Coverage (share answered) against accuracy, stress, out-of-fold:
+
+| threshold | coverage | accuracy when answered |
+|---|---|---|
+| 0.00 | 100.0% | 82.7% |
+| 0.50 | 89.0% | 88.4% |
+| 0.60 | 82.4% | 92.0% |
+| 0.70 | 76.4% | 94.2% |
+| 0.80 | 69.7% | 96.3% |
+| 0.90 | 59.0% | 98.4% |
+
+On the test groups at 0.54, clean answers 99.2% of windows at 99.5% accuracy, and stress answers 88.8% at 91.8%. To change the threshold after rehearsing in the room, edit `threshold` in `meta.json`; no retraining is needed.
+
+### Augmentation ablation
+
+Balanced accuracy over the demo classes, development groups, out-of-fold. `no_X` is every augmentation except X.
+
+| training view | windows | clean | stress |
+|---|---|---|---|
+| clean (no augmentation) | 7,583 | 99.2% | 50.1% |
+| all | 4,807 | 97.9% | 78.7% |
+| no_shift | 4,955 | 99.1% | 74.7% |
+| no_noise | 6,798 | 98.7% | 75.8% |
+| no_gain | 4,797 | 98.2% | 78.5% |
+| no_iq | 4,784 | 98.4% | 78.7% |
+| no_ambient | 5,068 | 98.1% | 73.3% |
+| **no_rate** (shipped) | 4,840 | 98.4% | **78.9%** |
+
+Augmentation takes stress from 50% to 79% and costs about one point on clean windows. Ambient mixing, frequency shift and added noise help the most. Gain scaling, IQ imbalance and rate jitter make no measurable difference. The augmented views have fewer windows because the detector no longer finds the weakest signals once noise is added.
+
+### Held-out power and bandwidth
+
+| run | clean: accuracy | clean: balanced | stress: accuracy | stress: balanced |
+|---|---|---|---|---|
+| Train −30/−20 dBm, test −40 dBm | 98.2% | 98.2% | 76.8% | 55.0% |
+| PSK, QAM, OFDM: train 0.5/2 MHz, test 5 MHz | 100.0% | 100.0% | 64.0% | 65.9% |
+
+On clean windows, both carry over to an unseen power level and bandwidth. Under stress they fall clearly below the regular split, with weak signals hit hardest. The features don't plateau on clean data (99%), and the stress drop comes from SNR rather than separability, so no CNN was built.
+
+The most important features (share of gain) are the envelope spectral line at the symbol rate (9.5%), the C20 cumulant (8.4%), the peak-to-average power ratio (6.7%) and the occupied bandwidth share of the span (6.7%). The full list is in the report.
+
+### What these numbers do not show
+
+The data is **one generator, one HackRF, one signal at a time, in a lab channel**, at a single 2927 MHz carrier. The test groups are twins of training rows: the same mode, bandwidth and power with another seed and offset. So the clean results mostly show that the classes can be separated in this setup, not that the model will hold up elsewhere.
+- **Bandwidths differ from the real signals.** The generator's "Wi-Fi", "LTE" and "Bluetooth" are imitations, at 2–10 MHz and 1 Mbit/s GFSK. They are not real 20 MHz Wi-Fi, 5–20 MHz LTE or BLE, so real signals may land outside what was trained.
+- **The stress view is simulated.** It is our own augmentations at other seeds, not a real room with several overlapping signals, multipath and strong neighbours. It also reuses the ambient recordings that training mixes in, including the test groups' recordings, so the ambient-mixing gain may be partly memorised background.
+- `spectral_peak_db` (in-band peak over mean) measures the shape of the spectrum, but for narrow signals it rises with SNR.
+- No recording from the demo room exists yet. Set the threshold during rehearsal (`documentation/live-demo-plan.md`, step 7).
+
 ## Files
 
 | File | Purpose |
@@ -165,4 +290,7 @@ DroneRF: download the 23 `.rar` archives (4 GB) from Mendeley into `data/raw/dro
 | `build_dataset.py` | Labels the rows with their answer option, splits them into training and test rows, and tokenises the training rows exactly as the pipeline does at inference. |
 | `train.py` | Laya's official fine-tuning script (Apache-2.0), vendored, with CUDA added as a device. |
 | `evaluate.py` | Accuracy per answer option for any checkpoint on the test set. |
-| `sources/` | Downloaders and converters for the open data. |
+| `sources/` | Downloaders and converters for the open data. `sources/radiohound.py` loads the RadioHound recordings, with in-band SNR and clip checks. |
+| `augment.py` | Room-gap augmentations for the signal classifier: shift, noise, gain, IQ imbalance, ambient mixing, rate jitter. |
+| `radiohound_dataset.py` | Cuts the RadioHound recordings into windows, augments them and measures their features (the 9 views). |
+| `train_classifier.py` | Trains, calibrates and evaluates the signal classifier, and saves it to `models/signal-classifier/`. |

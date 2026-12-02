@@ -4,7 +4,9 @@ __pycache__/
 venv/
 data/raw/
 finetune/out/
-/models/
+# Checkpoints stay out of git, except the small signal classifier (6 MB) the live demo needs.
+models/*
+!models/signal-classifier/
 models.zip
 .DS_Store
 __MACOSX/

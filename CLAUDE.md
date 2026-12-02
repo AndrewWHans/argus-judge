@@ -17,7 +17,7 @@ Argus classifies a list of observed radio signals with a fine-tuned [Laya](https
 | `finetune/` | Data converters (`sources/`), dataset builder, training and evaluation |
 | `data/` | Knowledge files, the 774 held-out test observations, training observations |
 | `tests/` | pytest for the pipeline; does not load Laya or call Ollama |
-| `models/` | Fine-tuned checkpoint (`laya-rf-modes`, ~800 MB), not committed |
+| `models/` | Fine-tuned checkpoint (`laya-rf-modes`, ~800 MB), not committed; the signal classifier (`signal-classifier`, 6 MB) is committed |
 
 ## Commands
 
