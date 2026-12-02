@@ -9,7 +9,8 @@ Built at SprintHack@ND by Gabriel Marques and José Lima. Everything runs on one
 | Read | For |
 |---|---|
 | [documentation/document.md](documentation/document.md) | The full project write-up: the problem, how Argus answers it, results, limits and a pilot plan |
-| [documents/local-setup.md](documents/local-setup.md) | Step-by-step setup on a new machine, with troubleshooting |
+| [documentation/local-setup.md](documentation/local-setup.md) | Step-by-step setup on a new machine, with troubleshooting |
+| [mod-classifier/README.md](mod-classifier/README.md) | The signal classifier for raw IQ recordings, its trained models and the Burst Router page |
 | [frontend/README.md](frontend/README.md) | The dashboard and the chat agent |
 | [finetune/README.md](finetune/README.md) | How the checkpoint is trained and evaluated |
 
@@ -71,6 +72,8 @@ Several files can be selected in each tab. Data files are joined in order. Knowl
 
 A file that does not fit is refused with a message that names the file and the row or question at fault, for example `Row 3 is missing bandwidth_hz.`
 
+**From a capture.** `python -m pipeline.ingest` turns an rtl_power or hackrf_sweep sweep (CSV), a raw `.cu8` / `.cs8` recording, or a SigMF recording into a data file, one row per signal found. See [documentation/local-setup.md](documentation/local-setup.md#from-a-capture-file).
+
 ## How it works
 
 ![Architecture: the dashboard, the chat agent, Ollama and the Laya pipeline service on one machine, with the offline fine-tuning that produces the checkpoint](documentation/assets/04-architecture.png)
@@ -91,6 +94,10 @@ Orange arrows are a classification run. Blue arrows are a chat turn. The dashed 
 **A chat turn.** On every message the agent asks the service for the current result and puts it in the system prompt, so a new run is picked up by the next message. If nothing has been run, or the service is down, the model is told to say so and not to invent signals.
 
 **What the chat model is given.** Not the rows. A small model miscounts long lists, so the service does the counting and hands over, per question: what each answer means, the count and observation ids per answer, the mean and lowest confidence, and the 20 least certain observations under 0.5 confidence with their measurements.
+
+### The site check
+
+Next to Laya's label, every signal is compared with a band table and a site profile and put in one of three groups: **needs a closer look**, **unknown** or **expected here**, with a reason and what to check next. The chat model is told to lead with these and never to call a signal hostile. It uses plain rules over small files in [data/context/](data/context/README.md), runs without a GPU, and changes with the site file instead of retraining. Try it alone with `python -m pipeline.lookup data/observations-site-demo.jsonl`.
 
 ### The Laya service
 
@@ -120,6 +127,7 @@ One result is kept at a time, in memory. A second run started while one is going
 | Chat context window | `OLLAMA_NUM_CTX` in `frontend/.env.local` | Ollama's default |
 | Laya service address | `PIPELINE_API_URL` in `frontend/.env.local` | `http://127.0.0.1:8000` |
 | Observations per run | `MAX_OBSERVATIONS` in `pipeline/inputs.py` | 100 |
+| Site profile for the site check | `ARGUS_SITE` environment variable (a site file) | `data/context/site.json` |
 
 The Laya service and the chat agent must name the same chat model, because the service keeps that one loaded and a small GPU cannot hold a second. The model has to support tool calling, which the chat uses to classify another slice of rows. `qwen3:4b` (without `-instruct`) reasons at length and runs out of tokens before it answers.
 
@@ -151,6 +159,16 @@ Read that number with two things in mind:
 
 Training takes hours and is done beforehand. The steps, the data sources and the earlier runs are in [finetune/README.md](finetune/README.md) and in [the write-up](documentation/document.md#7-the-model).
 
+## The IQ signal classifier
+
+[mod-classifier/](mod-classifier/) is a second classifier, separate from Laya. Laya reads three text fields per signal; this one reads the raw IQ samples of each burst and names one of eight classes (`drone_link`, `wifi`, `bluetooth`, `background`, `gnss_jammer`, `lora`, `pulsed_radar`, `other_ism`), or `unknown` when it is not confident.
+
+- Three trained models are committed in `mod-classifier/runs/crc/`. The best, a small CNN, scores 91.4% on 34,488 held-out windows of public lab recordings.
+- The **Burst Router** ([mod-classifier/ui/](mod-classifier/ui/README.md)) is its own local page: upload an IQ recording and see each burst classified.
+- `python -m pipeline.ingest --classify --model <run folder>` adds the class to each row of a data file built from an IQ recording.
+
+It is not wired into the dashboard, it has not been measured on the team's own captures, and radar has no test data. The state and the open gaps are in [mod-classifier/STATUS.md](mod-classifier/STATUS.md).
+
 ## Data
 
 | File | What is there |
@@ -181,15 +199,13 @@ pip install -r requirements-dev.txt
 python -m pytest tests
 ```
 
-The command-line run, the tests and the scripts in `finetune/` still read the sample files under their earlier names, `data/questions_20.json` and `data/test_observations.jsonl`. Those are now `data/data-full.json` and `data/observations-full.jsonl`.
-
 ## Limits
 
 - The app classifies 100 rows of a file per run; the rest are classified on request from the chat.
 - One result is kept at a time, in memory. It survives a page reload but not a restart of the Laya service.
 - One run at a time, one operator.
 - The model sees three fields as text. It has not been validated on signals captured off the air.
-- The app does not read a live SDR, a raw IQ file or a spectrogram image. Bandwidth is measured from IQ samples only offline, in [finetune/sources/panoradio.py](finetune/sources/panoradio.py), to build the training data.
+- The dashboard does not read a live SDR, a capture file or a spectrogram image. Sweeps and IQ recordings are turned into data files from the command line first (`python -m pipeline.ingest`).
 - Anomalies are low-confidence observations and rare answers, nothing more.
 
 ## Repository map
@@ -201,5 +217,5 @@ The command-line run, the tests and the scripts in `finetune/` still read the sa
 | [finetune/](finetune/) | Data converters, dataset builder, training and evaluation scripts |
 | [data/](data/) | The knowledge files, the 774 test observations and the training observations |
 | [tests/](tests/) | Tests for file checking, the chat context, checkpoint selection and the HTTP service |
-| [documentation/](documentation/) | The project write-up and its figures |
-| [documents/](documents/) | The local setup guide |
+| [mod-classifier/](mod-classifier/) | The IQ signal classifier: dataset loaders, training on CRC, trained models and the Burst Router page |
+| [documentation/](documentation/) | The project write-up with its figures, and the local setup guide |
