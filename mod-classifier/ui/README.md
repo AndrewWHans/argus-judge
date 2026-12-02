@@ -128,7 +128,20 @@ cd mod-classifier
   replayed through the CLI gave the labelled class for 23. The miss is one BPSK
   recording in which the classifier finds no signal even when called directly. The
   model was trained on these recordings, so this checks the plumbing, not accuracy.
-- **All-day recording.** Unattended runs save only the first `--save-seconds`
+- **Leave it recording** (overnight, during class), from the repo root:
+
+  ```bash
+  mod-classifier/scripts/record.sh               # label "room", saves every 5th pass
+  mod-classifier/scripts/record.sh classroom     # another label
+  ```
+
+  It waits until the HackRF is plugged in, keeps the laptop awake (lid closed too),
+  restarts the recording if the radio drops out, and saves to
+  `mod-classifier/captures/<date>-<label>/` (recordings, `bursts.jsonl`,
+  `record.log`). Measured on the real radio: about 7 s per pass, so every 5th pass is
+  about 0.9 GB/h. Ctrl+C stops it. Keep the terminal open: closing it stops the
+  recording too.
+- **All-day recording, by hand.** Unattended runs save only the first `--save-seconds`
   (0.03 s, about a RadioHound recording, ~1.2 MB) of every `--save-every`th pass, and
   stop saving below 5 GB free:
 
